@@ -3,9 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/firebase_providers.dart';
+import '../core/uuid_provider.dart';
 import 'group.dart';
-
-final uuidProvider = Provider<Uuid>((ref) => const Uuid());
 
 final groupRepositoryProvider = Provider<GroupRepository>((ref) {
   return GroupRepository(
@@ -29,7 +28,7 @@ class GroupRepository {
 
   Stream<List<Group>> watchMyGroups({required String uid}) {
     return _groups
-        .where('member_ids', arrayContains: uid)
+        .where('users', arrayContains: uid)
         .snapshots()
         .map((snapshot) {
       final groups = snapshot.docs
@@ -50,16 +49,14 @@ class GroupRepository {
     final groupId = _uuid.v4();
     final trimmedName = name.trim();
 
-    // NOTE: `member_ids` is the source of truth for membership. We also write a
-    // derived legacy `users: string` for backward compatibility, but never use
-    // it for queries/rules/logic.
+    // NOTE: `users: array<string>` is the source of truth for membership.
+    // A single `users: string` is not queryable/secure for membership.
     final data = <String, Object?>{
       'id': groupId,
       'name': trimmedName,
       'created_at': FieldValue.serverTimestamp(),
-      'member_ids': <String>[uid],
+      'users': <String>[uid],
       'owner_id': uid,
-      'users': uid, // legacy/back-compat only
     };
 
     await _groups.doc(groupId).set(data);

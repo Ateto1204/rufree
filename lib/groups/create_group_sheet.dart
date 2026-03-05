@@ -46,7 +46,7 @@ class _CreateGroupSheetState extends ConsumerState<CreateGroupSheet> {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     final errorText = createState.hasError
-        ? userFriendlyErrorMessage(createState.error!, "B1")
+        ? userFriendlyErrorMessage(createState.error!)
         : null;
 
     return Padding(

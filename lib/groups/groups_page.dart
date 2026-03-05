@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_service.dart';
 import '../core/user_friendly_error.dart';
+import '../events/event_page.dart';
 import 'create_group_sheet.dart';
 import 'group.dart';
 import 'my_groups_provider.dart';
@@ -99,12 +100,12 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
                   loading: () =>
                       const Center(child: CircularProgressIndicator()),
                   error: (error, _) => _GroupsErrorState(
-                    message: userFriendlyErrorMessage(error, "C1"),
+                    message: userFriendlyErrorMessage(error),
                     onRetry: () => ref.invalidate(myGroupsProvider(widget.uid)),
                   ),
                   data: (groups) => groups.isEmpty
                       ? _GroupsEmptyState(onCreate: _showCreateGroupSheet)
-                      : _GroupsList(groups: groups),
+                      : _GroupsList(uid: widget.uid, groups: groups),
                 ),
               ),
             ],
@@ -116,8 +117,9 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
 }
 
 class _GroupsList extends StatelessWidget {
-  const _GroupsList({required this.groups});
+  const _GroupsList({required this.uid, required this.groups});
 
+  final String uid;
   final List<Group> groups;
 
   @override
@@ -139,7 +141,18 @@ class _GroupsList extends StatelessWidget {
               ),
             ),
             title: Text(name),
-            subtitle: Text('${group.memberIds.length} member(s)'),
+            subtitle: Text('${group.users.length} member(s)'),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => EventPage(
+                    groupId: group.id,
+                    groupName: name,
+                    uid: uid,
+                  ),
+                ),
+              );
+            },
           ),
         );
       },

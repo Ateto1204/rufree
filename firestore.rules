@@ -6,61 +6,130 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isMember() {
-      return signedIn() && (request.auth.uid in resource.data.member_ids);
-    }
-
-    function isOwner() {
-      return signedIn() && request.auth.uid == resource.data.owner_id;
-    }
-
     match /groups/{groupId} {
-      // Only authenticated members can read their group documents.
-      allow read: if isMember();
+      function isGroupMember() {
+        return signedIn() && (request.auth.uid in resource.data.users);
+      }
 
-      // Create: only the authenticated user can create a group that:
-      // - they own (`owner_id == auth.uid`)
-      // - initially includes ONLY themselves in `member_ids` (invite flow not implemented yet)
-      // - uses server time for `created_at`
+      function isGroupOwner() {
+        return signedIn() && request.auth.uid == resource.data.owner_id;
+      }
+
+      // Groups: read allowed only for members.
+      allow read: if isGroupMember();
+
+      // Groups: create allowed only if:
+      // - owner_id == auth.uid
+      // - users == [auth.uid] (invite flow not implemented yet)
+      // - created_at uses server time
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
           'id',
           'name',
           'created_at',
-          'member_ids',
-          'owner_id',
-          'users' // optional legacy derived string (not used for auth/logic)
+          'users',
+          'owner_id'
         ])
         && request.resource.data.id == groupId
         && request.resource.data.owner_id == request.auth.uid
-        && request.resource.data.member_ids.size() == 1
-        && request.resource.data.member_ids.hasOnly([request.auth.uid])
+        && request.resource.data.users.size() == 1
+        && request.resource.data.users.hasOnly([request.auth.uid])
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 1
         && request.resource.data.name.size() <= 40
         && request.resource.data.created_at == request.time;
 
-      // Update policy (chosen): OWNER ONLY can rename the group.
-      // Direct edits to `member_ids` are disallowed for now (no invite flow yet).
-      allow update: if isOwner()
+      // Groups update policy (chosen): OWNER ONLY can rename the group.
+      // Direct edits to `users` are disallowed for now (no invite flow yet).
+      allow update: if isGroupOwner()
         && request.resource.data.keys().hasOnly([
           'id',
           'name',
           'created_at',
-          'member_ids',
-          'owner_id',
-          'users'
+          'users',
+          'owner_id'
         ])
         && request.resource.data.id == resource.data.id
         && request.resource.data.owner_id == resource.data.owner_id
-        && request.resource.data.member_ids == resource.data.member_ids
+        && request.resource.data.users == resource.data.users
         && request.resource.data.created_at == resource.data.created_at
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 1
         && request.resource.data.name.size() <= 40;
 
       allow delete: if false;
+
+      // Events are stored as a subcollection for index-friendly per-group reads:
+      // `groups/{groupId}/events/{eventId}`.
+      match /events/{eventId} {
+        function group() {
+          return get(/databases/$(database)/documents/groups/$(groupId));
+        }
+
+        function isMemberOfParentGroup() {
+          return signedIn()
+            && group().exists
+            && (request.auth.uid in group().data.users);
+        }
+
+        function isOwnerOfParentGroup() {
+          return signedIn()
+            && group().exists
+            && request.auth.uid == group().data.owner_id;
+        }
+
+        // Events: read allowed only if user is a member of the parent group.
+        allow read: if isMemberOfParentGroup();
+
+        // Events: create allowed only if creator is a member of the group,
+        // and fields are valid.
+        allow create: if isMemberOfParentGroup()
+          && request.resource.data.keys().hasOnly([
+            'id',
+            'name',
+            'duration_start',
+            'duration_end',
+            'group_id',
+            'created_at',
+            'created_by'
+          ])
+          && request.resource.data.id == eventId
+          && request.resource.data.group_id == groupId
+          && request.resource.data.created_by == request.auth.uid
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 60
+          && request.resource.data.duration_start is timestamp
+          && request.resource.data.duration_end is timestamp
+          && request.resource.data.duration_start <= request.resource.data.duration_end
+          && request.resource.data.created_at == request.time;
+
+        // Events update/delete policy (chosen): allowed by EVENT CREATOR or GROUP OWNER.
+        allow delete: if signedIn()
+          && (request.auth.uid == resource.data.created_by || isOwnerOfParentGroup());
+
+        allow update: if signedIn()
+          && (request.auth.uid == resource.data.created_by || isOwnerOfParentGroup())
+          && request.resource.data.keys().hasOnly([
+            'id',
+            'name',
+            'duration_start',
+            'duration_end',
+            'group_id',
+            'created_at',
+            'created_by'
+          ])
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.group_id == resource.data.group_id
+          && request.resource.data.created_at == resource.data.created_at
+          && request.resource.data.created_by == resource.data.created_by
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 60
+          && request.resource.data.duration_start is timestamp
+          && request.resource.data.duration_end is timestamp
+          && request.resource.data.duration_start <= request.resource.data.duration_end;
+      }
     }
   }
 }
-

@@ -8,17 +8,19 @@ class UserFacingException implements Exception {
   String toString() => message;
 }
 
-String userFriendlyErrorMessage(Object error, String msg) {
+String userFriendlyErrorMessage(Object error) {
   if (error is UserFacingException) return error.message;
 
   if (error is FirebaseException) {
     switch (error.code) {
       case 'permission-denied':
-        return '$msg You don’t have permission to access Groups yet. Please make sure Firestore rules are deployed, then try again.';
+        return 'You don’t have permission to access this content. Please make sure Firestore rules are deployed, then try again.';
       case 'unavailable':
-        return '$msg Firestore is currently unavailable. Please check your network connection and try again.';
+        return 'Firestore is currently unavailable. Please check your network connection and try again.';
+      case 'not-found':
+        return 'The requested resource was not found.';
       default:
-        return '$msg Firestore error (${error.code}). Please try again.';
+        return 'Firestore error (${error.code}). Please try again.';
     }
   }
 

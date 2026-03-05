@@ -41,12 +41,12 @@ class CreateGroupController extends AutoDisposeAsyncNotifier<void> {
       state = const AsyncData(null);
     } on FirebaseException catch (e, st) {
       state = AsyncError(
-        UserFacingException(userFriendlyErrorMessage(e, "A1")),
+        UserFacingException(userFriendlyErrorMessage(e)),
         st,
       );
     } catch (e, st) {
       state = AsyncError(
-        UserFacingException(userFriendlyErrorMessage(e, "A2")),
+        UserFacingException(userFriendlyErrorMessage(e)),
         st,
       );
     }
