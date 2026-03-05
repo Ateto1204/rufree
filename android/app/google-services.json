@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "842202978286",
+    "project_id": "are-you-free-8bf16",
+    "storage_bucket": "are-you-free-8bf16.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:842202978286:android:ac1bb2d1d32f539ceea0ff",
+        "android_client_info": {
+          "package_name": "com.ateto.urfree"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "842202978286-h4jbn47pg6gtp1nmfom2m9au88kv025d.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDbl4AG72HN4lD-7zgqylPHpEA3LOgo9ng"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "842202978286-h4jbn47pg6gtp1nmfom2m9au88kv025d.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
