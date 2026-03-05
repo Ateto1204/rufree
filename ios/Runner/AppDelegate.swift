@@ -7,16 +7,15 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    let controller = window?.rootViewController as! FlutterViewController
-    let channel = FlutterMethodChannel(name: "config", binaryMessenger: controller.binaryMessenger)
-
-    channel.setMethodCallHandler { call, result in
-      if call.method == "googleClientId" {
-        // 從 Info.plist 讀，不在 Dart 寫死
-        let clientId = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String
-        result(clientId)
-      } else {
-        result(FlutterMethodNotImplemented)
+    if let registrar = self.registrar(forPlugin: "ConfigChannel") {
+      let channel = FlutterMethodChannel(name: "config", binaryMessenger: registrar.messenger())
+      channel.setMethodCallHandler { call, result in
+        if call.method == "googleClientId" {
+          let clientId = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String
+          result(clientId)
+        } else {
+          result(FlutterMethodNotImplemented)
+        }
       }
     }
 
