@@ -17,6 +17,8 @@ String userFriendlyErrorMessage(Object error) {
         return 'You don’t have permission to access this content. Please make sure Firestore rules are deployed, then try again.';
       case 'unavailable':
         return 'Firestore is currently unavailable. Please check your network connection and try again.';
+      case 'failed-precondition':
+        return 'This operation requires an additional Firestore index (or the backend is not ready). Please check the debug console for an index creation link, then try again.';
       case 'not-found':
         return 'The requested resource was not found.';
       default:

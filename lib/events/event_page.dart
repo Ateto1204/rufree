@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../availability/availability_page.dart';
 import '../core/user_friendly_error.dart';
 import 'create_event_sheet.dart';
 import 'event.dart';
@@ -67,6 +68,8 @@ class EventPage extends ConsumerWidget {
                     onCreate: () => _showCreateEventSheet(context),
                   )
                 : _EventsList(
+                    groupId: groupId,
+                    uid: uid,
                     events: events,
                     formatRange: (start, end) => _formatRange(context, start, end),
                   ),
@@ -79,10 +82,14 @@ class EventPage extends ConsumerWidget {
 
 class _EventsList extends StatelessWidget {
   const _EventsList({
+    required this.groupId,
+    required this.uid,
     required this.events,
     required this.formatRange,
   });
 
+  final String groupId;
+  final String uid;
   final List<Event> events;
   final String Function(DateTime start, DateTime end) formatRange;
 
@@ -94,11 +101,26 @@ class _EventsList extends StatelessWidget {
       itemBuilder: (context, index) {
         final event = events[index];
         final name = event.name.trim().isEmpty ? '(Untitled)' : event.name.trim();
+        final resolvedGroupId = event.groupId.trim().isEmpty ? groupId : event.groupId;
         return Card(
           child: ListTile(
             leading: const Icon(Icons.event),
             title: Text(name),
             subtitle: Text(formatRange(event.durationStart, event.durationEnd)),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => AvailabilityPage(
+                    groupId: resolvedGroupId,
+                    eventId: event.id,
+                    eventName: name,
+                    eventStart: event.durationStart,
+                    eventEnd: event.durationEnd,
+                    currentUserUid: uid,
+                  ),
+                ),
+              );
+            },
           ),
         );
       },
@@ -189,4 +211,3 @@ class _EventsErrorState extends StatelessWidget {
     );
   }
 }
-
