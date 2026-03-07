@@ -67,7 +67,10 @@ class _WeekCalendar2DState extends State<WeekCalendar2D> {
       eventStart: widget.eventStart,
       eventEnd: widget.eventEnd,
     );
-    final slotCount = availabilityLastHourExclusive - availabilityFirstHour;
+    final firstDayKey = dayKeyFromLocalDate(days.first);
+    final timeAxisSlots =
+        slotAvailabilityByDay[firstDayKey] ?? const <TimeSlotAvailability>[];
+    final slotCount = timeAxisSlots.length;
     final tableWidth = _timeAxisWidth + (_dayColumnWidth * days.length);
     final scheme = Theme.of(context).colorScheme;
 
@@ -94,13 +97,14 @@ class _WeekCalendar2DState extends State<WeekCalendar2D> {
           children: [
             TimeAxisCell(
               height: _slotHeight,
-              startHour: availabilityFirstHour + slotIndex,
-              endHour: (availabilityFirstHour + slotIndex + 1) % 24,
+              slotStart: timeAxisSlots[slotIndex].slotStart,
+              slotEnd: timeAxisSlots[slotIndex].slotEnd,
             ),
             for (final day in days)
               AvailabilitySlotCell(
                 height: _slotHeight,
-                slot: slotAvailabilityByDay[dayKeyFromLocalDate(day)]![slotIndex],
+                slot:
+                    slotAvailabilityByDay[dayKeyFromLocalDate(day)]![slotIndex],
               ),
           ],
         ),
@@ -190,13 +194,17 @@ class DayHeaderCell extends StatelessWidget {
           children: [
             Text(
               weekday,
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(color: color),
+              style: Theme.of(
+                context,
+              ).textTheme.labelLarge?.copyWith(color: color),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 2),
             Text(
               '${date.month}/${date.day}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: color),
               textAlign: TextAlign.center,
             ),
           ],
@@ -210,13 +218,13 @@ class TimeAxisCell extends StatelessWidget {
   const TimeAxisCell({
     super.key,
     required this.height,
-    required this.startHour,
-    required this.endHour,
+    required this.slotStart,
+    required this.slotEnd,
   });
 
   final double height;
-  final int startHour;
-  final int endHour;
+  final DateTime slotStart;
+  final DateTime slotEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -231,10 +239,10 @@ class TimeAxisCell extends StatelessWidget {
           child: Align(
             alignment: Alignment.centerLeft,
             child: Text(
-              '${_formatHour(startHour)}-${_formatHour(endHour)}',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+              '${_formatSlotTime(slotStart)}–${_formatSlotTime(slotEnd, slotStart: slotStart)}',
+              style: Theme.of(
+                context,
+              ).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
         ),
@@ -272,7 +280,7 @@ class AvailabilitySlotCell extends StatelessWidget {
       foreground = scheme.onSurfaceVariant;
     }
 
-    final label = hasAvailability ? '${slot.availableCount} available' : '0';
+    final label = hasAvailability ? '${slot.availableCount}' : '-';
 
     return DecoratedBox(
       decoration: BoxDecoration(color: background),
@@ -285,9 +293,9 @@ class AvailabilitySlotCell extends StatelessWidget {
               label,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: foreground,
-                    fontWeight: hasAvailability ? FontWeight.w600 : FontWeight.w400,
-                  ),
+                color: foreground,
+                fontWeight: hasAvailability ? FontWeight.w600 : FontWeight.w400,
+              ),
             ),
           ),
         ),
@@ -297,10 +305,7 @@ class AvailabilitySlotCell extends StatelessWidget {
 }
 
 class _DayAddButtonCell extends StatelessWidget {
-  const _DayAddButtonCell({
-    required this.height,
-    required this.onPressed,
-  });
+  const _DayAddButtonCell({required this.height, required this.onPressed});
 
   final double height;
   final VoidCallback onPressed;
@@ -313,10 +318,7 @@ class _DayAddButtonCell extends StatelessWidget {
         child: IconButton.filledTonal(
           tooltip: 'Add availability',
           visualDensity: VisualDensity.compact,
-          constraints: const BoxConstraints.tightFor(
-            width: 36,
-            height: 36,
-          ),
+          constraints: const BoxConstraints.tightFor(width: 36, height: 36),
           padding: EdgeInsets.zero,
           iconSize: 18,
           onPressed: onPressed,
@@ -338,9 +340,16 @@ class _CornerCell extends StatelessWidget {
   }
 }
 
-String _formatHour(int hour) {
-  final normalized = hour % 24;
-  return '${normalized.toString().padLeft(2, '0')}:00';
+String _formatSlotTime(DateTime value, {DateTime? slotStart}) {
+  final start = slotStart ?? value;
+  final endOfDay = DateTime(start.year, start.month, start.day + 1);
+  if (value.isAtSameMomentAs(endOfDay)) {
+    return '24:00';
+  }
+
+  final hour = value.hour.toString().padLeft(2, '0');
+  final minute = value.minute.toString().padLeft(2, '0');
+  return '$hour:$minute';
 }
 
 bool _dayIntersectsEvent({

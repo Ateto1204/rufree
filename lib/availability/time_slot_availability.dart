@@ -1,7 +1,8 @@
 import 'period.dart';
 import 'week_utils.dart';
 
-const availabilitySlotDuration = Duration(hours: 1);
+const availabilitySlotMinutes = 120;
+const availabilitySlotDuration = Duration(minutes: availabilitySlotMinutes);
 const availabilityFirstHour = 0;
 const availabilityLastHourExclusive = 24;
 
@@ -11,6 +12,24 @@ List<DateTime> buildWeekDays(DateTime weekStart) {
     (index) => weekStart.add(Duration(days: index)),
     growable: false,
   );
+}
+
+List<DateTime> buildDaySlotStarts(
+  DateTime day, {
+  int firstHour = availabilityFirstHour,
+  int lastHourExclusive = availabilityLastHourExclusive,
+  Duration slotDuration = availabilitySlotDuration,
+}) {
+  final slots = <DateTime>[];
+  var slotStart = DateTime(day.year, day.month, day.day, firstHour);
+  final dayEnd = DateTime(day.year, day.month, day.day, lastHourExclusive);
+
+  while (slotStart.isBefore(dayEnd)) {
+    slots.add(slotStart);
+    slotStart = slotStart.add(slotDuration);
+  }
+
+  return slots;
 }
 
 class TimeSlotAvailability {
@@ -49,8 +68,12 @@ Map<String, List<TimeSlotAvailability>> buildWeekSlotAvailability({
     final dayPeriods = periodsByDayKey[dayKey] ?? const <Period>[];
 
     final slots = <TimeSlotAvailability>[];
-    for (var hour = firstHour; hour < lastHourExclusive; hour++) {
-      final slotStart = DateTime(day.year, day.month, day.day, hour);
+    for (final slotStart in buildDaySlotStarts(
+      day,
+      firstHour: firstHour,
+      lastHourExclusive: lastHourExclusive,
+      slotDuration: slotDuration,
+    )) {
       final slotEnd = slotStart.add(slotDuration);
 
       final overlappingUsers = <String>{};
