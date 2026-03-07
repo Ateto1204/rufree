@@ -1,27 +1,20 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:uuid/uuid.dart';
 
 import '../core/firebase_providers.dart';
-import '../core/uuid_provider.dart';
+import 'availability_time_utils.dart';
 import 'period.dart';
-import 'time_slot_availability.dart';
-import 'week_utils.dart';
 
 final periodRepositoryProvider = Provider<PeriodRepository>((ref) {
-  return PeriodRepository(
-    firestore: ref.watch(firebaseFirestoreProvider),
-    uuid: ref.watch(uuidProvider),
-  );
+  return PeriodRepository(firestore: ref.watch(firebaseFirestoreProvider));
 });
 
 class PeriodRepository {
-  PeriodRepository({required FirebaseFirestore firestore, required Uuid uuid})
-    : _firestore = firestore,
-      _uuid = uuid;
+  PeriodRepository({required FirebaseFirestore firestore})
+    : _firestore = firestore;
 
   final FirebaseFirestore _firestore;
-  final Uuid _uuid;
 
   CollectionReference<Map<String, dynamic>> _periodsRef({
     required String groupId,
@@ -35,134 +28,119 @@ class PeriodRepository {
         .collection('periods');
   }
 
-  Stream<List<Period>> watchPeriodsForEventWeek({
+  Stream<List<PeriodTable>> watchPeriodTablesForWeek({
     required String groupId,
     required String eventId,
     required DateTime weekStart,
+    required DateTime weekEnd,
   }) {
-    final dayKeys = List<String>.generate(
-      7,
-      (i) => dayKeyFromLocalDate(weekStart.add(Duration(days: i))),
-      growable: false,
-    );
-
-    final query = _periodsRef(
-      groupId: groupId,
-      eventId: eventId,
-    ).where('day_key', whereIn: dayKeys);
+    final normalizedWeekStart = localMidnightDate(weekStart);
+    final normalizedWeekEnd = localMidnightDate(weekEnd);
+    final query = _periodsRef(groupId: groupId, eventId: eventId)
+        .where(
+          'date',
+          isGreaterThanOrEqualTo: Timestamp.fromDate(normalizedWeekStart),
+        )
+        .where(
+          'date',
+          isLessThan: Timestamp.fromDate(normalizedWeekEnd),
+        );
 
     return query.snapshots().map((snapshot) {
-      final periods = snapshot.docs
-          .map(
-            (doc) => Period.fromJson(
+      final periodTables = <PeriodTable>[];
+      for (final doc in snapshot.docs) {
+        try {
+          periodTables.add(
+            PeriodTable.fromJson(
               doc.data(),
               id: doc.id,
               eventIdFromPath: eventId,
             ),
-          )
-          .toList(growable: false);
+          );
+        } on StateError catch (error) {
+          assert(() {
+            debugPrint(
+              'Skipping legacy/invalid availability doc ${doc.reference.path}: $error',
+            );
+            return true;
+          }());
+        }
+      }
 
-      final sorted = [...periods]
+      final sorted = [...periodTables]
         ..sort((a, b) {
-          final byStart = a.periodStart.compareTo(b.periodStart);
-          if (byStart != 0) return byStart;
-          return a.periodEnd.compareTo(b.periodEnd);
+          final byDate = a.date.compareTo(b.date);
+          if (byDate != 0) return byDate;
+          return a.userId.compareTo(b.userId);
         });
 
       return sorted;
     });
   }
 
-  Future<bool> hasOverlappingPeriodForUserOnDay({
+  Future<void> toggleAvailability({
     required String groupId,
     required String eventId,
-    required String uid,
-    required String dayKey,
-    required DateTime start,
-    required DateTime end,
+    required String userId,
+    required DateTime date,
+    required int hourIndex,
   }) async {
-    final snapshot = await _periodsRef(
-      groupId: groupId,
-      eventId: eventId,
-    ).where('day_key', isEqualTo: dayKey).get();
+    if (hourIndex < 0 || hourIndex >= periodTableHoursPerDay) {
+      throw ArgumentError.value(
+        hourIndex,
+        'hourIndex',
+        'Must be between 0 and 23.',
+      );
+    }
 
-    for (final doc in snapshot.docs) {
-      final period = Period.fromJson(
-        doc.data(),
-        id: doc.id,
+    final normalizedDate = localMidnightDate(date);
+    final periodId = periodTableDocumentId(userId: userId, date: normalizedDate);
+    final docRef = _periodsRef(groupId: groupId, eventId: eventId).doc(periodId);
+
+    await _firestore.runTransaction((transaction) async {
+      final snapshot = await transaction.get(docRef);
+
+      if (!snapshot.exists) {
+        final availablePeriods = List<bool>.filled(periodTableHoursPerDay, false);
+        availablePeriods[hourIndex] = true;
+        transaction.set(docRef, <String, Object?>{
+          'id': periodId,
+          'event_id': eventId,
+          'user_id': userId,
+          'date': Timestamp.fromDate(normalizedDate),
+          'available_periods': availablePeriods,
+          'create_at': FieldValue.serverTimestamp(),
+        });
+        return;
+      }
+
+      final periodTable = PeriodTable.fromJson(
+        snapshot.data()!,
+        id: snapshot.id,
         eventIdFromPath: eventId,
       );
-      if (period.userId != uid) continue;
-      final overlaps =
-          period.periodStart.isBefore(end) && period.periodEnd.isAfter(start);
-      if (overlaps) return true;
-    }
-    return false;
-  }
+      if (periodTable.userId != userId) {
+        throw StateError(
+          'Availability table owner does not match the current user.',
+        );
+      }
+      if (periodTable.eventId != eventId) {
+        throw StateError(
+          'Availability table event does not match the current event.',
+        );
+      }
+      if (periodTableDocumentId(userId: userId, date: periodTable.date) !=
+          periodId) {
+        throw StateError(
+          'Availability table date does not match its deterministic id.',
+        );
+      }
 
-  Future<void> toggleHourBlockAvailability({
-    required String groupId,
-    required String eventId,
-    required String uid,
-    required DateTime blockStart,
-  }) async {
-    final normalizedStart = DateTime(
-      blockStart.year,
-      blockStart.month,
-      blockStart.day,
-      blockStart.hour,
-    );
-    final blockEnd = normalizedStart.add(availabilitySubBlockDuration);
-    final periodId = hourBlockPeriodId(uid: uid, blockStart: normalizedStart);
-    final docRef = _periodsRef(
-      groupId: groupId,
-      eventId: eventId,
-    ).doc(periodId);
-    final snapshot = await docRef.get();
-
-    if (snapshot.exists) {
-      await docRef.delete();
-      return;
-    }
-
-    final data = <String, Object?>{
-      'id': periodId,
-      'event_id': eventId,
-      // The grid is a binary availability toggle. We keep a non-empty default
-      // string for compatibility with the existing schema and security rules.
-      'user_id': uid,
-      'period_start': Timestamp.fromDate(normalizedStart),
-      'period_end': Timestamp.fromDate(blockEnd),
-      'created_at': FieldValue.serverTimestamp(),
-      'day_key': dayKeyFromLocalDate(normalizedStart),
-    };
-
-    await docRef.set(data);
-  }
-
-  Future<void> createPeriod({
-    required String groupId,
-    required String eventId,
-    required String uid,
-    required DateTime start,
-    required DateTime end,
-  }) async {
-    final periodId = _uuid.v4();
-    final dayKey = dayKeyFromLocalDate(start);
-
-    final data = <String, Object?>{
-      'id': periodId,
-      'event_id': eventId,
-      'user_id': uid,
-      'period_start': Timestamp.fromDate(start),
-      'period_end': Timestamp.fromDate(end),
-      'created_at': FieldValue.serverTimestamp(),
-      'day_key': dayKey,
-    };
-
-    await _periodsRef(
-      groupId: groupId,
-      eventId: eventId,
-    ).doc(periodId).set(data);
+      final updatedPeriods = List<bool>.of(periodTable.availablePeriods);
+      updatedPeriods[hourIndex] = !updatedPeriods[hourIndex];
+      transaction.update(docRef, <String, Object?>{
+        'available_periods': updatedPeriods,
+      });
+    });
   }
 }

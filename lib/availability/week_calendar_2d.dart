@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'period.dart';
 import 'time_slot_availability.dart';
 import 'week_utils.dart';
 
@@ -10,20 +9,20 @@ class WeekCalendar2D extends StatefulWidget {
     required this.weekStart,
     required this.eventStart,
     required this.eventEnd,
-    required this.periods,
-    required this.currentUserUid,
-    required this.optimisticAvailabilityByBlockId,
-    required this.pendingBlockIds,
+    required this.countsByDate,
+    required this.myAvailabilityByDate,
+    required this.optimisticAvailabilityByBlockKey,
+    required this.pendingBlockKeys,
     required this.onToggleHourBlock,
   });
 
   final DateTime weekStart;
   final DateTime eventStart;
   final DateTime eventEnd;
-  final List<Period> periods;
-  final String currentUserUid;
-  final Map<String, bool> optimisticAvailabilityByBlockId;
-  final Set<String> pendingBlockIds;
+  final Map<String, List<int>> countsByDate;
+  final Map<String, List<bool>> myAvailabilityByDate;
+  final Map<String, bool> optimisticAvailabilityByBlockKey;
+  final Set<String> pendingBlockKeys;
   final Future<void> Function(HourBlockAvailability block) onToggleHourBlock;
 
   @override
@@ -67,12 +66,12 @@ class _WeekCalendar2DState extends State<WeekCalendar2D> {
   Widget build(BuildContext context) {
     final days = buildWeekDays(widget.weekStart);
     final slotAvailabilityByDay = buildWeekSlotAvailability(
-      periods: widget.periods,
       weekStart: widget.weekStart,
       eventStart: widget.eventStart,
-      eventEnd: widget.eventEnd,
-      currentUserUid: widget.currentUserUid,
-      optimisticAvailabilityByBlockId: widget.optimisticAvailabilityByBlockId,
+      eventEndExclusive: widget.eventEnd,
+      countsByDate: widget.countsByDate,
+      myAvailabilityByDate: widget.myAvailabilityByDate,
+      optimisticAvailabilityByBlockKey: widget.optimisticAvailabilityByBlockKey,
     );
     final firstDayKey = dayKeyFromLocalDate(days.first);
     final timeAxisSlots =
@@ -112,7 +111,7 @@ class _WeekCalendar2DState extends State<WeekCalendar2D> {
                 height: _slotHeight,
                 slot:
                     slotAvailabilityByDay[dayKeyFromLocalDate(day)]![slotIndex],
-                pendingBlockIds: widget.pendingBlockIds,
+                pendingBlockKeys: widget.pendingBlockKeys,
                 onToggleHourBlock: widget.onToggleHourBlock,
               ),
           ],
@@ -254,13 +253,13 @@ class AvailabilitySlotCell extends StatelessWidget {
     super.key,
     required this.height,
     required this.slot,
-    required this.pendingBlockIds,
+    required this.pendingBlockKeys,
     required this.onToggleHourBlock,
   });
 
   final double height;
   final TimeSlotAvailability slot;
-  final Set<String> pendingBlockIds;
+  final Set<String> pendingBlockKeys;
   final Future<void> Function(HourBlockAvailability block) onToggleHourBlock;
 
   @override
@@ -275,11 +274,9 @@ class AvailabilitySlotCell extends StatelessWidget {
             Expanded(
               child: _HourBlockCell(
                 block: slot.blocks[index],
-                isPending:
-                    slot.blocks[index].currentUserBlockId != null &&
-                    pendingBlockIds.contains(
-                      slot.blocks[index].currentUserBlockId,
-                    ),
+                isPending: pendingBlockKeys.contains(
+                  slot.blocks[index].toggleKey,
+                ),
                 onTap: () => onToggleHourBlock(slot.blocks[index]),
               ),
             ),

@@ -15,13 +15,8 @@ service cloud.firestore {
         return signedIn() && request.auth.uid == resource.data.owner_id;
       }
 
-      // Groups: read allowed only for members.
       allow read: if isGroupMember();
 
-      // Groups: create allowed only if:
-      // - owner_id == auth.uid
-      // - users == [auth.uid] (invite flow not implemented yet)
-      // - created_at uses server time
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
           'id',
@@ -39,8 +34,6 @@ service cloud.firestore {
         && request.resource.data.name.size() <= 40
         && request.resource.data.created_at == request.time;
 
-      // Groups update policy (chosen): OWNER ONLY can rename the group.
-      // Direct edits to `users` are disallowed for now (no invite flow yet).
       allow update: if isGroupOwner()
         && request.resource.data.keys().hasOnly([
           'id',
@@ -59,8 +52,6 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // Events are stored as a subcollection for index-friendly per-group reads:
-      // `groups/{groupId}/events/{eventId}`.
       match /events/{eventId} {
         function group() {
           return get(/databases/$(database)/documents/groups/$(groupId));
@@ -78,11 +69,8 @@ service cloud.firestore {
             && request.auth.uid == group().data.owner_id;
         }
 
-        // Events: read allowed only if user is a member of the parent group.
         allow read: if isMemberOfParentGroup();
 
-        // Events: create allowed only if creator is a member of the group,
-        // and fields are valid.
         allow create: if isMemberOfParentGroup()
           && request.resource.data.keys().hasOnly([
             'id',
@@ -104,12 +92,7 @@ service cloud.firestore {
           && request.resource.data.duration_start <= request.resource.data.duration_end
           && request.resource.data.created_at == request.time;
 
-        // Events update/delete policy (chosen): allowed by EVENT CREATOR or GROUP OWNER.
-        allow delete: if signedIn()
-          && (request.auth.uid == resource.data.created_by || isOwnerOfParentGroup());
-
-        allow update: if signedIn()
-          && (request.auth.uid == resource.data.created_by || isOwnerOfParentGroup())
+        allow update: if isOwnerOfParentGroup()
           && request.resource.data.keys().hasOnly([
             'id',
             'name',
@@ -130,8 +113,6 @@ service cloud.firestore {
           && request.resource.data.duration_end is timestamp
           && request.resource.data.duration_start <= request.resource.data.duration_end;
 
-        // Periods (Availability) are stored under each event:
-        // `groups/{groupId}/events/{eventId}/periods/{periodId}`.
         match /periods/{periodId} {
           function event() {
             return get(/databases/$(database)/documents/groups/$(groupId)/events/$(eventId));
@@ -141,6 +122,35 @@ service cloud.firestore {
             return isMemberOfParentGroup() && event().exists;
           }
 
+          function isValidAvailabilityList(periods) {
+            return periods is list
+              && periods.size() == 24
+              && periods[0] is bool
+              && periods[1] is bool
+              && periods[2] is bool
+              && periods[3] is bool
+              && periods[4] is bool
+              && periods[5] is bool
+              && periods[6] is bool
+              && periods[7] is bool
+              && periods[8] is bool
+              && periods[9] is bool
+              && periods[10] is bool
+              && periods[11] is bool
+              && periods[12] is bool
+              && periods[13] is bool
+              && periods[14] is bool
+              && periods[15] is bool
+              && periods[16] is bool
+              && periods[17] is bool
+              && periods[18] is bool
+              && periods[19] is bool
+              && periods[20] is bool
+              && periods[21] is bool
+              && periods[22] is bool
+              && periods[23] is bool;
+          }
+
           allow read: if canAccessPeriods();
 
           allow create: if canAccessPeriods()
@@ -148,25 +158,33 @@ service cloud.firestore {
               'id',
               'event_id',
               'user_id',
-              'period_start',
-              'period_end',
-              'created_at',
-              'day_key'
+              'date',
+              'available_periods',
+              'create_at'
             ])
             && request.resource.data.id == periodId
             && request.resource.data.event_id == eventId
             && request.resource.data.user_id == request.auth.uid
-            && request.resource.data.period_start is timestamp
-            && request.resource.data.period_end is timestamp
-            && request.resource.data.period_end == request.resource.data.period_start + duration.value(1, 'h')
-            && request.resource.data.day_key is string
-            && request.resource.data.day_key.size() == 10
-            && request.resource.data.day_key.matches('^\\d{4}-\\d{2}-\\d{2}$')
-            && request.resource.data.period_start >= event().data.duration_start
-            && request.resource.data.period_end <= event().data.duration_end
-            && request.resource.data.created_at == request.time;
+            && request.resource.data.date is timestamp
+            && isValidAvailabilityList(request.resource.data.available_periods)
+            && request.resource.data.create_at == request.time;
 
-          allow update: if false;
+          allow update: if canAccessPeriods()
+            && resource.data.user_id == request.auth.uid
+            && request.resource.data.keys().hasOnly([
+              'id',
+              'event_id',
+              'user_id',
+              'date',
+              'available_periods',
+              'create_at'
+            ])
+            && request.resource.data.id == resource.data.id
+            && request.resource.data.event_id == resource.data.event_id
+            && request.resource.data.user_id == resource.data.user_id
+            && request.resource.data.date == resource.data.date
+            && request.resource.data.create_at == resource.data.create_at
+            && isValidAvailabilityList(request.resource.data.available_periods);
 
           allow delete: if canAccessPeriods() && resource.data.user_id == request.auth.uid;
         }

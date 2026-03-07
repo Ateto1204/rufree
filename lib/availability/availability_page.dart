@@ -79,13 +79,11 @@ class _AvailabilityView extends ConsumerWidget {
   }) async {
     final message = await ref
         .read(hourBlockToggleControllerProvider.notifier)
-        .toggleHourBlockAvailability(
+        .toggleAvailability(
           groupId: groupId,
           eventId: eventId,
           uid: currentUserUid,
           block: block,
-          eventStart: eventStart,
-          eventEnd: eventEnd,
         );
 
     if (message == null || !context.mounted) {
@@ -105,19 +103,28 @@ class _AvailabilityView extends ConsumerWidget {
       eventId: eventId,
       weekStart: weekStart,
     );
-    final periodsAsync = ref.watch(periodsForWeekProvider(query));
+    final periodTablesAsync = ref.watch(periodTablesForWeekProvider(query));
+    final countsByDate = ref.watch(countsByDateProvider(query));
+    final myAvailabilityByDate = ref.watch(
+      myAvailabilityByDateProvider(
+        MyPeriodWeekQuery(weekQuery: query, userId: currentUserUid),
+      ),
+    );
     final toggleState = ref.watch(hourBlockToggleControllerProvider);
 
-    ref.listen<AsyncValue<List<Period>>>(periodsForWeekProvider(query), (
-      _,
-      next,
-    ) {
-      next.whenData((periods) {
-        ref
-            .read(hourBlockToggleControllerProvider.notifier)
-            .reconcileWithPeriods(periods: periods, uid: currentUserUid);
-      });
-    });
+    ref.listen<AsyncValue<List<PeriodTable>>>(
+      periodTablesForWeekProvider(query),
+      (_, next) {
+        next.whenData((periodTables) {
+          ref
+              .read(hourBlockToggleControllerProvider.notifier)
+              .reconcileWithPeriodTables(
+                periodTables: periodTables,
+                uid: currentUserUid,
+              );
+        });
+      },
+    );
 
     return Scaffold(
       appBar: AppBar(title: Text(eventName)),
@@ -130,33 +137,35 @@ class _AvailabilityView extends ConsumerWidget {
               WeekHeader(eventStart: eventStart, eventEnd: eventEnd),
               const SizedBox(height: 12),
               Expanded(
-                child: periodsAsync.when(
+                child: periodTablesAsync.when(
                   loading: () =>
                       const Center(child: CircularProgressIndicator()),
                   error: (error, _) => _AvailabilityErrorState(
                     message: userFriendlyErrorMessage(error),
                     onRetry: () =>
-                        ref.invalidate(periodsForWeekProvider(query)),
+                        ref.invalidate(periodTablesForWeekProvider(query)),
                   ),
-                  data: (periods) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: WeekCalendar2D(
-                          weekStart: weekStart,
-                          eventStart: eventStart,
-                          eventEnd: eventEnd,
-                          periods: periods,
-                          currentUserUid: currentUserUid,
-                          optimisticAvailabilityByBlockId:
-                              toggleState.optimisticAvailabilityByBlockId,
-                          pendingBlockIds: toggleState.pendingBlockIds,
-                          onToggleHourBlock: (block) =>
-                              _toggleHourBlock(context, ref, block: block),
+                  data: (_) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: WeekCalendar2D(
+                            weekStart: weekStart,
+                            eventStart: eventStart,
+                            eventEnd: eventEnd,
+                            countsByDate: countsByDate,
+                            myAvailabilityByDate: myAvailabilityByDate,
+                            optimisticAvailabilityByBlockKey:
+                                toggleState.optimisticAvailabilityByBlockKey,
+                            pendingBlockKeys: toggleState.pendingBlockKeys,
+                            onToggleHourBlock: (block) =>
+                                _toggleHourBlock(context, ref, block: block),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ],

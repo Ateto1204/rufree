@@ -39,59 +39,73 @@ List<DateTime> buildDaySlotStarts(
   return slots;
 }
 
-String hourBlockPeriodId({required String uid, required DateTime blockStart}) {
-  final year = blockStart.year.toString().padLeft(4, '0');
-  final month = blockStart.month.toString().padLeft(2, '0');
-  final day = blockStart.day.toString().padLeft(2, '0');
-  final hour = blockStart.hour.toString().padLeft(2, '0');
-  return '${uid}_$year$month${day}_$hour';
-}
-
-bool overlapsHourBlock(
-  Period period,
-  DateTime blockStart, {
-  Duration blockDuration = availabilitySubBlockDuration,
+Map<String, List<int>> buildAvailabilityCountsByDate({
+  required List<PeriodTable> periodTables,
+  required DateTime weekStart,
 }) {
-  final blockEnd = blockStart.add(blockDuration);
-  return period.periodStart.isBefore(blockEnd) &&
-      period.periodEnd.isAfter(blockStart);
+  final countsByDate = <String, List<int>>{
+    for (final day in buildWeekDays(weekStart))
+      dayKeyFromLocalDate(day): List<int>.filled(periodTableHoursPerDay, 0),
+  };
+
+  for (final periodTable in periodTables) {
+    final counts = countsByDate[periodTable.dateKey];
+    if (counts == null) continue;
+    for (var index = 0; index < periodTableHoursPerDay; index++) {
+      if (periodTable.availablePeriods[index]) {
+        counts[index] += 1;
+      }
+    }
+  }
+
+  return countsByDate;
 }
 
-bool isManagedHourBlockPeriod(Period period) {
-  final normalizedStart = buildHourBlockStart(
-    day: period.periodStart,
-    hourStart: period.periodStart.hour,
-  );
+Map<String, List<bool>> buildMyAvailabilityByDate({
+  required List<PeriodTable> periodTables,
+  required DateTime weekStart,
+  required String userId,
+}) {
+  final availabilityByDate = <String, List<bool>>{
+    for (final day in buildWeekDays(weekStart))
+      dayKeyFromLocalDate(day): List<bool>.filled(
+        periodTableHoursPerDay,
+        false,
+      ),
+  };
 
-  return period.id ==
-          hourBlockPeriodId(uid: period.userId, blockStart: normalizedStart) &&
-      period.periodStart.isAtSameMomentAs(normalizedStart) &&
-      period.periodEnd.difference(period.periodStart) ==
-          availabilitySubBlockDuration;
+  for (final periodTable in periodTables) {
+    if (periodTable.userId != userId) continue;
+    final availability = availabilityByDate[periodTable.dateKey];
+    if (availability == null) continue;
+    for (var index = 0; index < periodTableHoursPerDay; index++) {
+      availability[index] = periodTable.availablePeriods[index];
+    }
+  }
+
+  return availabilityByDate;
 }
 
 class HourBlockAvailability {
   const HourBlockAvailability({
+    required this.date,
     required this.dayKey,
+    required this.hourIndex,
     required this.blockStart,
     required this.blockEnd,
     required this.availableCount,
     required this.isCurrentUserAvailable,
-    required this.hasCurrentUserLegacyAvailability,
-    required this.currentUserBlockId,
+    required this.toggleKey,
   });
 
+  final DateTime date;
   final String dayKey;
+  final int hourIndex;
   final DateTime blockStart;
   final DateTime blockEnd;
   final int availableCount;
   final bool isCurrentUserAvailable;
-
-  /// Legacy free-form periods can overlap a block without being represented by
-  /// the deterministic 1-hour doc id used by the toggle grid. Those blocks are
-  /// shown, but editing is blocked so we don't accidentally split old data.
-  final bool hasCurrentUserLegacyAvailability;
-  final String? currentUserBlockId;
+  final String toggleKey;
 }
 
 class TimeSlotAvailability {
@@ -109,28 +123,24 @@ class TimeSlotAvailability {
 }
 
 Map<String, List<TimeSlotAvailability>> buildWeekSlotAvailability({
-  required List<Period> periods,
   required DateTime weekStart,
   required DateTime eventStart,
-  required DateTime eventEnd,
-  String? currentUserUid,
-  Map<String, bool> optimisticAvailabilityByBlockId = const <String, bool>{},
+  required DateTime eventEndExclusive,
+  required Map<String, List<int>> countsByDate,
+  required Map<String, List<bool>> myAvailabilityByDate,
+  Map<String, bool> optimisticAvailabilityByBlockKey = const <String, bool>{},
   int firstHour = availabilityFirstHour,
   int lastHourExclusive = availabilityLastHourExclusive,
   Duration slotDuration = availabilitySlotDuration,
 }) {
-  final normalizedEventStart = normalizeFirestoreDateTime(eventStart);
-  final normalizedEventEnd = normalizeFirestoreDateTime(eventEnd);
-
-  final periodsByDayKey = <String, List<Period>>{};
-  for (final period in periods) {
-    (periodsByDayKey[period.dayKey] ??= <Period>[]).add(period);
-  }
-
   final result = <String, List<TimeSlotAvailability>>{};
   for (final day in buildWeekDays(weekStart)) {
     final dayKey = dayKeyFromLocalDate(day);
-    final dayPeriods = periodsByDayKey[dayKey] ?? const <Period>[];
+    final counts =
+        countsByDate[dayKey] ?? List<int>.filled(periodTableHoursPerDay, 0);
+    final myAvailability =
+        myAvailabilityByDate[dayKey] ??
+        List<bool>.filled(periodTableHoursPerDay, false);
 
     final slots = <TimeSlotAvailability>[];
     for (final slotStart in buildDaySlotStarts(
@@ -153,59 +163,37 @@ Map<String, List<TimeSlotAvailability>> buildWeekSlotAvailability({
           blockStart,
           duration: availabilitySubBlockDuration,
         );
+        final hourIndex = blockStart.hour;
+        final toggleKey = hourBlockOptimisticKey(
+          dateKey: dayKey,
+          hourIndex: hourIndex,
+        );
+        final actualCount = counts[hourIndex];
+        final actualAvailability = myAvailability[hourIndex];
+        var displayCount = actualCount;
+        var isCurrentUserAvailable = actualAvailability;
 
-        final overlappingUsers = <String>{};
-        var hasCurrentUserLegacyAvailability = false;
-        var hasCurrentUserManagedAvailability = false;
-        final currentUserBlockId = currentUserUid == null
-            ? null
-            : hourBlockPeriodId(uid: currentUserUid, blockStart: blockStart);
-
-        for (final period in dayPeriods) {
-          if (!overlapsHourBlock(period, blockStart)) {
-            continue;
+        final optimisticAvailability =
+            optimisticAvailabilityByBlockKey[toggleKey];
+        if (optimisticAvailability != null &&
+            optimisticAvailability != actualAvailability) {
+          displayCount += optimisticAvailability ? 1 : -1;
+          if (displayCount < 0) {
+            displayCount = 0;
           }
-
-          overlappingUsers.add(period.userId);
-          if (currentUserUid != null && period.userId == currentUserUid) {
-            final isManaged =
-                currentUserBlockId != null &&
-                period.id == currentUserBlockId &&
-                isManagedHourBlockPeriod(period);
-            if (isManaged) {
-              hasCurrentUserManagedAvailability = true;
-            } else {
-              hasCurrentUserLegacyAvailability = true;
-            }
-          }
-        }
-
-        var isCurrentUserAvailable =
-            currentUserUid != null && overlappingUsers.contains(currentUserUid);
-        if (currentUserUid != null &&
-            currentUserBlockId != null &&
-            optimisticAvailabilityByBlockId.containsKey(currentUserBlockId)) {
-          final optimistic =
-              optimisticAvailabilityByBlockId[currentUserBlockId]!;
-          if (optimistic) {
-            overlappingUsers.add(currentUserUid);
-          } else {
-            overlappingUsers.remove(currentUserUid);
-          }
-          isCurrentUserAvailable = optimistic;
-          hasCurrentUserManagedAvailability = optimistic;
+          isCurrentUserAvailable = optimisticAvailability;
         }
 
         blocks.add(
           HourBlockAvailability(
+            date: day,
             dayKey: dayKey,
+            hourIndex: hourIndex,
             blockStart: blockStart,
             blockEnd: blockEnd,
-            availableCount: overlappingUsers.length,
-            isCurrentUserAvailable:
-                isCurrentUserAvailable || hasCurrentUserManagedAvailability,
-            hasCurrentUserLegacyAvailability: hasCurrentUserLegacyAvailability,
-            currentUserBlockId: currentUserBlockId,
+            availableCount: displayCount,
+            isCurrentUserAvailable: isCurrentUserAvailable,
+            toggleKey: toggleKey,
           ),
         );
       }
