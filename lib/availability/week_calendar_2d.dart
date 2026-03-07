@@ -11,14 +11,20 @@ class WeekCalendar2D extends StatefulWidget {
     required this.eventStart,
     required this.eventEnd,
     required this.periods,
-    required this.onAddPeriodForDay,
+    required this.currentUserUid,
+    required this.optimisticAvailabilityByBlockId,
+    required this.pendingBlockIds,
+    required this.onToggleHourBlock,
   });
 
   final DateTime weekStart;
   final DateTime eventStart;
   final DateTime eventEnd;
   final List<Period> periods;
-  final void Function(DateTime day) onAddPeriodForDay;
+  final String currentUserUid;
+  final Map<String, bool> optimisticAvailabilityByBlockId;
+  final Set<String> pendingBlockIds;
+  final Future<void> Function(HourBlockAvailability block) onToggleHourBlock;
 
   @override
   State<WeekCalendar2D> createState() => _WeekCalendar2DState();
@@ -38,8 +44,7 @@ class _WeekCalendar2DState extends State<WeekCalendar2D> {
   static const _timeAxisWidth = 92.0;
   static const _dayColumnWidth = 112.0;
   static const _headerHeight = 54.0;
-  static const _footerHeight = 52.0;
-  static const _slotHeight = 56.0;
+  static const _slotHeight = 96.0;
 
   late final ScrollController _horizontalScrollController;
   late final ScrollController _verticalScrollController;
@@ -66,6 +71,8 @@ class _WeekCalendar2DState extends State<WeekCalendar2D> {
       weekStart: widget.weekStart,
       eventStart: widget.eventStart,
       eventEnd: widget.eventEnd,
+      currentUserUid: widget.currentUserUid,
+      optimisticAvailabilityByBlockId: widget.optimisticAvailabilityByBlockId,
     );
     final firstDayKey = dayKeyFromLocalDate(days.first);
     final timeAxisSlots =
@@ -105,19 +112,11 @@ class _WeekCalendar2DState extends State<WeekCalendar2D> {
                 height: _slotHeight,
                 slot:
                     slotAvailabilityByDay[dayKeyFromLocalDate(day)]![slotIndex],
+                pendingBlockIds: widget.pendingBlockIds,
+                onToggleHourBlock: widget.onToggleHourBlock,
               ),
           ],
         ),
-      TableRow(
-        children: [
-          const _CornerCell(height: _footerHeight),
-          for (final day in days)
-            _DayAddButtonCell(
-              height: _footerHeight,
-              onPressed: () => widget.onAddPeriodForDay(day),
-            ),
-        ],
-      ),
     ];
 
     return Card(
@@ -136,9 +135,8 @@ class _WeekCalendar2DState extends State<WeekCalendar2D> {
               primary: false,
               physics: const ClampingScrollPhysics(),
               scrollDirection: Axis.vertical,
-              // The full calendar table sits inside one composed child so the
-              // header row, time axis, slot cells, and add buttons move as a
-              // single 2D surface rather than synced independent scrollables.
+              // The header, time axis, and full grid live in one composed table,
+              // so horizontal and vertical gestures move a single 2D plane.
               child: SizedBox(
                 width: tableWidth,
                 child: Table(
@@ -235,9 +233,9 @@ class TimeAxisCell extends StatelessWidget {
       child: SizedBox(
         height: height,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           child: Align(
-            alignment: Alignment.centerLeft,
+            alignment: Alignment.topLeft,
             child: Text(
               '${_formatSlotTime(slotStart)}–${_formatSlotTime(slotEnd, slotStart: slotStart)}',
               style: Theme.of(
@@ -256,73 +254,99 @@ class AvailabilitySlotCell extends StatelessWidget {
     super.key,
     required this.height,
     required this.slot,
+    required this.pendingBlockIds,
+    required this.onToggleHourBlock,
   });
 
   final double height;
   final TimeSlotAvailability slot;
+  final Set<String> pendingBlockIds;
+  final Future<void> Function(HourBlockAvailability block) onToggleHourBlock;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final isActive = slot.intersectsEventDuration;
-    final hasAvailability = slot.availableCount > 0;
 
-    Color background;
-    Color foreground;
-    if (!isActive) {
-      background = scheme.surfaceContainerLowest;
-      foreground = scheme.outline;
-    } else if (hasAvailability) {
-      background = scheme.primaryContainer;
-      foreground = scheme.onPrimaryContainer;
-    } else {
-      background = scheme.surfaceContainerLow;
-      foreground = scheme.onSurfaceVariant;
-    }
-
-    final label = hasAvailability ? '${slot.availableCount}' : '-';
-
-    return DecoratedBox(
-      decoration: BoxDecoration(color: background),
-      child: SizedBox(
-        height: height,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: foreground,
-                fontWeight: hasAvailability ? FontWeight.w600 : FontWeight.w400,
+    return SizedBox(
+      height: height,
+      child: Column(
+        children: [
+          for (var index = 0; index < slot.blocks.length; index++) ...[
+            Expanded(
+              child: _HourBlockCell(
+                block: slot.blocks[index],
+                isPending:
+                    slot.blocks[index].currentUserBlockId != null &&
+                    pendingBlockIds.contains(
+                      slot.blocks[index].currentUserBlockId,
+                    ),
+                onTap: () => onToggleHourBlock(slot.blocks[index]),
               ),
             ),
-          ),
-        ),
+            if (index < slot.blocks.length - 1)
+              Container(height: 1, color: scheme.outlineVariant),
+          ],
+        ],
       ),
     );
   }
 }
 
-class _DayAddButtonCell extends StatelessWidget {
-  const _DayAddButtonCell({required this.height, required this.onPressed});
+class _HourBlockCell extends StatelessWidget {
+  const _HourBlockCell({
+    required this.block,
+    required this.isPending,
+    required this.onTap,
+  });
 
-  final double height;
-  final VoidCallback onPressed;
+  final HourBlockAvailability block;
+  final bool isPending;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: height,
-      child: Center(
-        child: IconButton.filledTonal(
-          tooltip: 'Add availability',
-          visualDensity: VisualDensity.compact,
-          constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-          padding: EdgeInsets.zero,
-          iconSize: 18,
-          onPressed: onPressed,
-          icon: const Icon(Icons.add),
+    final scheme = Theme.of(context).colorScheme;
+
+    Color background;
+    Color foreground;
+    BoxBorder? border;
+    if (block.isCurrentUserAvailable) {
+      background = scheme.primaryContainer;
+      foreground = scheme.onPrimaryContainer;
+      border = Border.all(color: scheme.primary, width: 1.5);
+    } else if (block.availableCount > 0) {
+      background = scheme.secondaryContainer;
+      foreground = scheme.onSecondaryContainer;
+      border = Border.all(color: scheme.outlineVariant);
+    } else {
+      background = scheme.surfaceContainerLow;
+      foreground = scheme.onSurfaceVariant;
+      border = Border.all(color: scheme.outlineVariant);
+    }
+
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 120),
+      opacity: isPending ? 0.65 : 1,
+      child: Material(
+        color: background,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            decoration: BoxDecoration(border: border),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Center(
+              child: Text(
+                '${block.availableCount}',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: foreground,
+                  fontWeight: block.isCurrentUserAvailable
+                      ? FontWeight.w700
+                      : FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

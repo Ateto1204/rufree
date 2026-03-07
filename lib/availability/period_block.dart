@@ -5,14 +5,12 @@ class PeriodBlock extends StatelessWidget {
     super.key,
     required this.userLabel,
     required this.isMe,
-    required this.location,
     required this.start,
     required this.end,
   });
 
   final String userLabel;
   final bool isMe;
-  final String location;
   final DateTime start;
   final DateTime end;
 
@@ -20,8 +18,9 @@ class PeriodBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final accent = isMe ? scheme.primary : scheme.tertiary;
-    final background =
-        isMe ? scheme.primaryContainer : scheme.surfaceContainerHigh;
+    final background = isMe
+        ? scheme.primaryContainer
+        : scheme.surfaceContainerHigh;
     final onBackground = isMe ? scheme.onPrimaryContainer : scheme.onSurface;
 
     return Container(
@@ -36,29 +35,18 @@ class PeriodBlock extends StatelessWidget {
         children: [
           Text(
             userLabel,
-            style: Theme.of(context)
-                .textTheme
-                .labelSmall
-                ?.copyWith(color: onBackground),
+            style: Theme.of(
+              context,
+            ).textTheme.labelSmall?.copyWith(color: onBackground),
           ),
           const SizedBox(height: 2),
           Text(
             '${_formatTime24h(start)}–${_formatTime24h(end)}',
-            style: Theme.of(context)
-                .textTheme
-                .labelMedium
-                ?.copyWith(color: onBackground),
+            style: Theme.of(
+              context,
+            ).textTheme.labelMedium?.copyWith(color: onBackground),
           ),
           const SizedBox(height: 2),
-          Text(
-            location,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: onBackground),
-          ),
         ],
       ),
     );

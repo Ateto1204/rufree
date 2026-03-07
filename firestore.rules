@@ -147,7 +147,6 @@ service cloud.firestore {
             && request.resource.data.keys().hasOnly([
               'id',
               'event_id',
-              'location',
               'user_id',
               'period_start',
               'period_end',
@@ -157,12 +156,9 @@ service cloud.firestore {
             && request.resource.data.id == periodId
             && request.resource.data.event_id == eventId
             && request.resource.data.user_id == request.auth.uid
-            && request.resource.data.location is string
-            && request.resource.data.location.size() >= 1
-            && request.resource.data.location.size() <= 60
             && request.resource.data.period_start is timestamp
             && request.resource.data.period_end is timestamp
-            && request.resource.data.period_start <= request.resource.data.period_end
+            && request.resource.data.period_end == request.resource.data.period_start + duration.value(1, 'h')
             && request.resource.data.day_key is string
             && request.resource.data.day_key.size() == 10
             && request.resource.data.day_key.matches('^\\d{4}-\\d{2}-\\d{2}$')
@@ -170,33 +166,7 @@ service cloud.firestore {
             && request.resource.data.period_end <= event().data.duration_end
             && request.resource.data.created_at == request.time;
 
-          allow update: if canAccessPeriods()
-            && resource.data.user_id == request.auth.uid
-            && request.resource.data.keys().hasOnly([
-              'id',
-              'event_id',
-              'location',
-              'user_id',
-              'period_start',
-              'period_end',
-              'created_at',
-              'day_key'
-            ])
-            && request.resource.data.id == resource.data.id
-            && request.resource.data.event_id == resource.data.event_id
-            && request.resource.data.user_id == resource.data.user_id
-            && request.resource.data.created_at == resource.data.created_at
-            && request.resource.data.location is string
-            && request.resource.data.location.size() >= 1
-            && request.resource.data.location.size() <= 60
-            && request.resource.data.period_start is timestamp
-            && request.resource.data.period_end is timestamp
-            && request.resource.data.period_start <= request.resource.data.period_end
-            && request.resource.data.day_key is string
-            && request.resource.data.day_key.size() == 10
-            && request.resource.data.day_key.matches('^\\d{4}-\\d{2}-\\d{2}$')
-            && request.resource.data.period_start >= event().data.duration_start
-            && request.resource.data.period_end <= event().data.duration_end;
+          allow update: if false;
 
           allow delete: if canAccessPeriods() && resource.data.user_id == request.auth.uid;
         }

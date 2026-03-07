@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../availability/availability_time_utils.dart';
+
 /// Firestore schema (subcollection storage):
 /// `groups/{groupId}/events/{eventId}`
 /// - `id`: string (uuid, equals docId)
@@ -40,10 +42,12 @@ class Event {
       id: id,
       groupId: (json['group_id'] as String?) ?? '',
       name: (json['name'] as String?) ?? '',
-      durationStart: start.toDate(),
-      durationEnd: end.toDate(),
+      durationStart: normalizeFirestoreDateTime(start.toDate()),
+      durationEnd: normalizeFirestoreDateTime(end.toDate()),
       createdBy: (json['created_by'] as String?) ?? '',
-      createdAt: createdAt is Timestamp ? createdAt.toDate() : null,
+      createdAt: createdAt is Timestamp
+          ? normalizeFirestoreDateTime(createdAt.toDate())
+          : null,
     );
   }
 
@@ -59,4 +63,3 @@ class Event {
     };
   }
 }
-

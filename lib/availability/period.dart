@@ -1,12 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'availability_time_utils.dart';
 import 'week_utils.dart';
 
 /// Firestore schema (periods under an event):
 /// `groups/{groupId}/events/{eventId}/periods/{periodId}`
 /// - `id`: string (uuid, equals docId)
 /// - `event_id`: string (uuid, equals parent {eventId})
-/// - `location`: string
 /// - `user_id`: string (uid)
 /// - `period_start`: Timestamp
 /// - `period_end`: Timestamp
@@ -19,7 +19,6 @@ class Period {
     required this.id,
     required this.eventId,
     required this.userId,
-    required this.location,
     required this.periodStart,
     required this.periodEnd,
     required this.createdAt,
@@ -29,7 +28,6 @@ class Period {
   final String id;
   final String eventId;
   final String userId;
-  final String location;
   final DateTime periodStart;
   final DateTime periodEnd;
   final DateTime? createdAt;
@@ -49,17 +47,20 @@ class Period {
     final createdAt = json['created_at'];
     final rawEventId = json['event_id'];
     final rawDayKey = json['day_key'];
-    final computedDayKey = dayKeyFromLocalDate(start.toDate());
+    final localStart = normalizeFirestoreDateTime(start.toDate());
+    final localEnd = normalizeFirestoreDateTime(end.toDate());
+    final computedDayKey = dayKeyFromLocalDate(localStart);
     return Period(
       id: id,
       eventId: rawEventId is String && rawEventId.isNotEmpty
           ? rawEventId
           : eventIdFromPath,
       userId: (json['user_id'] as String?) ?? '',
-      location: (json['location'] as String?) ?? '',
-      periodStart: start.toDate(),
-      periodEnd: end.toDate(),
-      createdAt: createdAt is Timestamp ? createdAt.toDate() : null,
+      periodStart: localStart,
+      periodEnd: localEnd,
+      createdAt: createdAt is Timestamp
+          ? normalizeFirestoreDateTime(createdAt.toDate())
+          : null,
       dayKey: rawDayKey is String && rawDayKey.isNotEmpty
           ? rawDayKey
           : computedDayKey,
@@ -71,7 +72,6 @@ class Period {
       'id': id,
       'event_id': eventId,
       'user_id': userId,
-      'location': location,
       'period_start': Timestamp.fromDate(periodStart),
       'period_end': Timestamp.fromDate(periodEnd),
       'created_at': createdAt == null ? null : Timestamp.fromDate(createdAt!),

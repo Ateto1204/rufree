@@ -32,8 +32,6 @@ class CreatePeriodSheet extends ConsumerStatefulWidget {
 
 class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
   final _formKey = GlobalKey<FormState>();
-  final _locationController = TextEditingController();
-
   late final DateTime _day;
 
   DateTime? _start;
@@ -97,7 +95,6 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
 
   @override
   void dispose() {
-    _locationController.dispose();
     super.dispose();
   }
 
@@ -180,11 +177,12 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
 
     FocusScope.of(context).unfocus();
 
-    await ref.read(createPeriodControllerProvider.notifier).createPeriod(
+    await ref
+        .read(createPeriodControllerProvider.notifier)
+        .createPeriod(
           groupId: widget.groupId,
           eventId: widget.eventId,
           uid: widget.uid,
-          location: _locationController.text,
           periodStart: _start!,
           periodEnd: _end!,
           eventStart: widget.eventStart,
@@ -219,27 +217,6 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 12),
-            Form(
-              key: _formKey,
-              child: TextFormField(
-                controller: _locationController,
-                autofocus: true,
-                textInputAction: TextInputAction.next,
-                maxLength: 60,
-                enabled: !createState.isLoading,
-                decoration: const InputDecoration(
-                  labelText: 'Location',
-                  hintText: 'e.g. Office, Home, Taipei',
-                  border: OutlineInputBorder(),
-                ),
-                validator: (value) {
-                  final location = (value ?? '').trim();
-                  if (location.isEmpty) return 'Location is required.';
-                  if (location.length > 60) return 'Max 60 characters.';
-                  return null;
-                },
-              ),
-            ),
             const SizedBox(height: 12),
             InputDecorator(
               decoration: const InputDecoration(
@@ -252,9 +229,9 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
               const SizedBox(height: 8),
               Text(
                 'This day is outside the event duration. You can still review the form, but saving will fail for this date.',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: scheme.error,
-                    ),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: scheme.error),
               ),
             ],
             const SizedBox(height: 12),
@@ -276,26 +253,18 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
                   child: OutlinedButton.icon(
                     onPressed: createState.isLoading ? null : _pickEndTime,
                     icon: const Icon(Icons.schedule),
-                    label: Text(
-                      _end == null ? 'End' : _formatTime24h(_end!),
-                    ),
+                    label: Text(_end == null ? 'End' : _formatTime24h(_end!)),
                   ),
                 ),
               ],
             ),
             if (_localError != null) ...[
               const SizedBox(height: 8),
-              Text(
-                _localError!,
-                style: TextStyle(color: scheme.error),
-              ),
+              Text(_localError!, style: TextStyle(color: scheme.error)),
             ],
             if (errorText != null) ...[
               const SizedBox(height: 8),
-              Text(
-                errorText,
-                style: TextStyle(color: scheme.error),
-              ),
+              Text(errorText, style: TextStyle(color: scheme.error)),
             ],
             const SizedBox(height: 16),
             FilledButton(

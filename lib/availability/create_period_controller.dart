@@ -7,8 +7,8 @@ import 'week_utils.dart';
 
 final createPeriodControllerProvider =
     AutoDisposeAsyncNotifierProvider<CreatePeriodController, void>(
-  CreatePeriodController.new,
-);
+      CreatePeriodController.new,
+    );
 
 class CreatePeriodController extends AutoDisposeAsyncNotifier<void> {
   @override
@@ -18,25 +18,25 @@ class CreatePeriodController extends AutoDisposeAsyncNotifier<void> {
     required String groupId,
     required String eventId,
     required String uid,
-    required String location,
     required DateTime periodStart,
     required DateTime periodEnd,
     required DateTime eventStart,
     required DateTime eventEnd,
   }) async {
-    final trimmedLocation = location.trim();
     final validationError = _validatePeriod(
       groupId: groupId,
       eventId: eventId,
       uid: uid,
-      location: trimmedLocation,
       start: periodStart,
       end: periodEnd,
       eventStart: eventStart,
       eventEnd: eventEnd,
     );
     if (validationError != null) {
-      state = AsyncError(UserFacingException(validationError), StackTrace.current);
+      state = AsyncError(
+        UserFacingException(validationError),
+        StackTrace.current,
+      );
       return;
     }
 
@@ -67,11 +67,12 @@ class CreatePeriodController extends AutoDisposeAsyncNotifier<void> {
         return;
       }
 
-      await ref.read(periodRepositoryProvider).createPeriod(
+      await ref
+          .read(periodRepositoryProvider)
+          .createPeriod(
             groupId: groupId,
             eventId: eventId,
             uid: uid,
-            location: trimmedLocation,
             start: periodStart,
             end: periodEnd,
           );
@@ -88,7 +89,6 @@ String? _validatePeriod({
   required String groupId,
   required String eventId,
   required String uid,
-  required String location,
   required DateTime start,
   required DateTime end,
   required DateTime eventStart,
@@ -98,15 +98,13 @@ String? _validatePeriod({
   if (groupId.trim().isEmpty) return 'Missing group id.';
   if (eventId.trim().isEmpty) return 'Missing event id.';
 
-  if (location.isEmpty) return 'Location is required.';
-  if (location.length > 60) return 'Location must be 60 characters or less.';
-
   if (end.isBefore(start)) return 'Start must be before or equal to end.';
   if (!isSameLocalCalendarDate(start, end)) {
     return 'Start and end must be on the same day.';
   }
 
-  if (start.isBefore(eventStart)) return 'Start must be within the event duration.';
+  if (start.isBefore(eventStart))
+    return 'Start must be within the event duration.';
   if (end.isAfter(eventEnd)) return 'End must be within the event duration.';
 
   return null;

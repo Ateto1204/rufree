@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/user_friendly_error.dart';
 import 'availability_providers.dart';
-import 'create_period_sheet.dart';
+import 'period.dart';
+import 'time_slot_availability.dart';
+import 'toggle_hour_block_controller.dart';
 import 'week_calendar_2d.dart';
 import 'week_header.dart';
 import 'week_utils.dart';
@@ -70,34 +72,52 @@ class _AvailabilityView extends ConsumerWidget {
   final DateTime eventEnd;
   final String currentUserUid;
 
-  Future<void> _showCreatePeriodSheetForDay(
-    BuildContext context, {
-    required DateTime selectedDay,
+  Future<void> _toggleHourBlock(
+    BuildContext context,
+    WidgetRef ref, {
+    required HourBlockAvailability block,
   }) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => CreatePeriodSheet(
-        groupId: groupId,
-        eventId: eventId,
-        uid: currentUserUid,
-        eventStart: eventStart,
-        eventEnd: eventEnd,
-        selectedDay: selectedDay,
-      ),
-    );
+    final message = await ref
+        .read(hourBlockToggleControllerProvider.notifier)
+        .toggleHourBlockAvailability(
+          groupId: groupId,
+          eventId: eventId,
+          uid: currentUserUid,
+          block: block,
+          eventStart: eventStart,
+          eventEnd: eventEnd,
+        );
+
+    if (message == null || !context.mounted) {
+      return;
+    }
+
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final weekStart = ref.watch(selectedWeekStartProvider);
-    final periodsAsync = ref.watch(
-      periodsForWeekProvider(
-        PeriodWeekQuery(groupId: groupId, eventId: eventId, weekStart: weekStart),
-      ),
+    final query = PeriodWeekQuery(
+      groupId: groupId,
+      eventId: eventId,
+      weekStart: weekStart,
     );
+    final periodsAsync = ref.watch(periodsForWeekProvider(query));
+    final toggleState = ref.watch(hourBlockToggleControllerProvider);
+
+    ref.listen<AsyncValue<List<Period>>>(periodsForWeekProvider(query), (
+      _,
+      next,
+    ) {
+      next.whenData((periods) {
+        ref
+            .read(hourBlockToggleControllerProvider.notifier)
+            .reconcileWithPeriods(periods: periods, uid: currentUserUid);
+      });
+    });
 
     return Scaffold(
       appBar: AppBar(title: Text(eventName)),
@@ -111,20 +131,12 @@ class _AvailabilityView extends ConsumerWidget {
               const SizedBox(height: 12),
               Expanded(
                 child: periodsAsync.when(
-                  loading: () => const Center(
-                    child: CircularProgressIndicator(),
-                  ),
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
                   error: (error, _) => _AvailabilityErrorState(
                     message: userFriendlyErrorMessage(error),
-                    onRetry: () => ref.invalidate(
-                      periodsForWeekProvider(
-                        PeriodWeekQuery(
-                          groupId: groupId,
-                          eventId: eventId,
-                          weekStart: weekStart,
-                        ),
-                      ),
-                    ),
+                    onRetry: () =>
+                        ref.invalidate(periodsForWeekProvider(query)),
                   ),
                   data: (periods) => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -135,58 +147,20 @@ class _AvailabilityView extends ConsumerWidget {
                           eventStart: eventStart,
                           eventEnd: eventEnd,
                           periods: periods,
-                          onAddPeriodForDay: (day) {
-                            _showCreatePeriodSheetForDay(
-                              context,
-                              selectedDay: day,
-                            );
-                          },
+                          currentUserUid: currentUserUid,
+                          optimisticAvailabilityByBlockId:
+                              toggleState.optimisticAvailabilityByBlockId,
+                          pendingBlockIds: toggleState.pendingBlockIds,
+                          onToggleHourBlock: (block) =>
+                              _toggleHourBlock(context, ref, block: block),
                         ),
                       ),
-                      if (periods.isEmpty) ...[
-                        const SizedBox(height: 16),
-                        const _AvailabilityEmptyState(),
-                      ],
                     ],
                   ),
                 ),
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AvailabilityEmptyState extends StatelessWidget {
-  const _AvailabilityEmptyState();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.event_busy,
-              size: 56,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'No availability yet',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Use the + button under any day to add availability for that column.',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-          ],
         ),
       ),
     );
@@ -224,10 +198,7 @@ class _AvailabilityErrorState extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 16),
-            FilledButton(
-              onPressed: onRetry,
-              child: const Text('Retry'),
-            ),
+            FilledButton(onPressed: onRetry, child: const Text('Retry')),
           ],
         ),
       ),

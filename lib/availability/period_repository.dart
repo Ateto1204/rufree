@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../core/firebase_providers.dart';
 import '../core/uuid_provider.dart';
 import 'period.dart';
+import 'time_slot_availability.dart';
 import 'week_utils.dart';
 
 final periodRepositoryProvider = Provider<PeriodRepository>((ref) {
@@ -15,11 +16,9 @@ final periodRepositoryProvider = Provider<PeriodRepository>((ref) {
 });
 
 class PeriodRepository {
-  PeriodRepository({
-    required FirebaseFirestore firestore,
-    required Uuid uuid,
-  })  : _firestore = firestore,
-        _uuid = uuid;
+  PeriodRepository({required FirebaseFirestore firestore, required Uuid uuid})
+    : _firestore = firestore,
+      _uuid = uuid;
 
   final FirebaseFirestore _firestore;
   final Uuid _uuid;
@@ -47,15 +46,10 @@ class PeriodRepository {
       growable: false,
     );
 
-    // We fetch by `day_key` (an equality/whereIn filter) to avoid composite
-    // index requirements from overlap queries like:
-    //   period_start < weekEnd AND period_end > weekStart
-    //
-    // Single-field indexes cover this query.
-    final query = _periodsRef(groupId: groupId, eventId: eventId).where(
-      'day_key',
-      whereIn: dayKeys,
-    );
+    final query = _periodsRef(
+      groupId: groupId,
+      eventId: eventId,
+    ).where('day_key', whereIn: dayKeys);
 
     return query.snapshots().map((snapshot) {
       final periods = snapshot.docs
@@ -68,11 +62,12 @@ class PeriodRepository {
           )
           .toList(growable: false);
 
-      final sorted = [...periods]..sort((a, b) {
-        final byStart = a.periodStart.compareTo(b.periodStart);
-        if (byStart != 0) return byStart;
-        return a.periodEnd.compareTo(b.periodEnd);
-      });
+      final sorted = [...periods]
+        ..sort((a, b) {
+          final byStart = a.periodStart.compareTo(b.periodStart);
+          if (byStart != 0) return byStart;
+          return a.periodEnd.compareTo(b.periodEnd);
+        });
 
       return sorted;
     });
@@ -86,9 +81,10 @@ class PeriodRepository {
     required DateTime start,
     required DateTime end,
   }) async {
-    final snapshot = await _periodsRef(groupId: groupId, eventId: eventId)
-        .where('day_key', isEqualTo: dayKey)
-        .get();
+    final snapshot = await _periodsRef(
+      groupId: groupId,
+      eventId: eventId,
+    ).where('day_key', isEqualTo: dayKey).get();
 
     for (final doc in snapshot.docs) {
       final period = Period.fromJson(
@@ -104,22 +100,59 @@ class PeriodRepository {
     return false;
   }
 
+  Future<void> toggleHourBlockAvailability({
+    required String groupId,
+    required String eventId,
+    required String uid,
+    required DateTime blockStart,
+  }) async {
+    final normalizedStart = DateTime(
+      blockStart.year,
+      blockStart.month,
+      blockStart.day,
+      blockStart.hour,
+    );
+    final blockEnd = normalizedStart.add(availabilitySubBlockDuration);
+    final periodId = hourBlockPeriodId(uid: uid, blockStart: normalizedStart);
+    final docRef = _periodsRef(
+      groupId: groupId,
+      eventId: eventId,
+    ).doc(periodId);
+    final snapshot = await docRef.get();
+
+    if (snapshot.exists) {
+      await docRef.delete();
+      return;
+    }
+
+    final data = <String, Object?>{
+      'id': periodId,
+      'event_id': eventId,
+      // The grid is a binary availability toggle. We keep a non-empty default
+      // string for compatibility with the existing schema and security rules.
+      'user_id': uid,
+      'period_start': Timestamp.fromDate(normalizedStart),
+      'period_end': Timestamp.fromDate(blockEnd),
+      'created_at': FieldValue.serverTimestamp(),
+      'day_key': dayKeyFromLocalDate(normalizedStart),
+    };
+
+    await docRef.set(data);
+  }
+
   Future<void> createPeriod({
     required String groupId,
     required String eventId,
     required String uid,
-    required String location,
     required DateTime start,
     required DateTime end,
   }) async {
     final periodId = _uuid.v4();
-    final trimmedLocation = location.trim();
     final dayKey = dayKeyFromLocalDate(start);
 
     final data = <String, Object?>{
       'id': periodId,
       'event_id': eventId,
-      'location': trimmedLocation,
       'user_id': uid,
       'period_start': Timestamp.fromDate(start),
       'period_end': Timestamp.fromDate(end),
@@ -127,8 +160,9 @@ class PeriodRepository {
       'day_key': dayKey,
     };
 
-    await _periodsRef(groupId: groupId, eventId: eventId)
-        .doc(periodId)
-        .set(data);
+    await _periodsRef(
+      groupId: groupId,
+      eventId: eventId,
+    ).doc(periodId).set(data);
   }
 }
