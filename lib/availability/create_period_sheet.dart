@@ -22,8 +22,8 @@ class CreatePeriodSheet extends ConsumerStatefulWidget {
   final DateTime eventStart;
   final DateTime eventEnd;
 
-  /// The calendar date this period must belong to (local time).
-  /// The UI intentionally does not allow changing this date.
+  /// The selected day comes from the week grid. The date stays locked so the
+  /// created period always belongs to that column and day_key stays consistent.
   final DateTime selectedDay;
 
   @override
@@ -40,6 +40,15 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
   DateTime? _end;
   String? _localError;
 
+  bool get _selectedDayIntersectsEvent {
+    final dayEnd = _day.add(const Duration(days: 1));
+    return widget.eventStart.isBefore(dayEnd) && widget.eventEnd.isAfter(_day);
+  }
+
+  DateTime _atTime(int hour, int minute) {
+    return DateTime(_day.year, _day.month, _day.day, hour, minute);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -50,26 +59,32 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
       widget.selectedDay.day,
     );
 
-    final suggestedStart = DateTime(_day.year, _day.month, _day.day, 9, 0);
-    final clampedStart = clampDateTimeToRangeInclusive(
-      value: suggestedStart,
-      start: widget.eventStart,
-      endInclusive: widget.eventEnd,
-    );
+    var suggestedStart = _atTime(9, 0);
+    if (isSameLocalCalendarDate(_day, widget.eventStart) &&
+        suggestedStart.isBefore(widget.eventStart)) {
+      suggestedStart = widget.eventStart;
+    }
+
+    var latestEnd = _atTime(23, 59);
+    if (isSameLocalCalendarDate(_day, widget.eventEnd) &&
+        widget.eventEnd.isBefore(latestEnd)) {
+      latestEnd = widget.eventEnd;
+    }
+
+    if (suggestedStart.isAfter(latestEnd)) {
+      suggestedStart = latestEnd;
+    }
+
     _start = DateTime(
       _day.year,
       _day.month,
       _day.day,
-      clampedStart.hour,
-      clampedStart.minute,
+      suggestedStart.hour,
+      suggestedStart.minute,
     );
 
     var suggestedEnd = _start!.add(const Duration(hours: 1));
-    final latestSameDayEnd = DateTime(_day.year, _day.month, _day.day, 23, 59);
-    final maxEnd = widget.eventEnd.isBefore(latestSameDayEnd)
-        ? widget.eventEnd
-        : latestSameDayEnd;
-    if (suggestedEnd.isAfter(maxEnd)) suggestedEnd = maxEnd;
+    if (suggestedEnd.isAfter(latestEnd)) suggestedEnd = latestEnd;
     if (suggestedEnd.isBefore(_start!)) suggestedEnd = _start!;
     _end = DateTime(
       _day.year,
@@ -101,30 +116,29 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
     if (_end == null) return 'End time is required.';
     if (_end!.isBefore(_start!)) return 'Start must be before or equal to end.';
     if (!isSameLocalCalendarDate(_start!, _end!)) {
-      return 'Start and end must be on the same day (overnight periods aren’t supported).';
+      return 'Start and end must be on the same day.';
     }
-
-    if (_start!.isBefore(widget.eventStart)) {
-      return 'Start must be within the event duration.';
+    if (!_selectedDayIntersectsEvent) {
+      return 'This day is outside the event duration.';
     }
-    if (_end!.isAfter(widget.eventEnd)) {
-      return 'End must be within the event duration.';
+    if (_start!.isBefore(widget.eventStart) || _end!.isAfter(widget.eventEnd)) {
+      return 'Start and end must be within the event duration.';
     }
 
     return null;
   }
 
   Future<void> _pickStartTime() async {
-    final current = _start ?? DateTime(_day.year, _day.month, _day.day, 9, 0);
+    final current = _start ?? _atTime(9, 0);
     final picked = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(current),
     );
-    if (picked == null) return;
-    if (!mounted) return;
+    if (picked == null || !mounted) return;
+
     setState(() {
       _localError = null;
-      _start = DateTime(_day.year, _day.month, _day.day, picked.hour, picked.minute);
+      _start = _atTime(picked.hour, picked.minute);
       if (_end != null && _end!.isBefore(_start!)) {
         _end = _start;
       }
@@ -143,12 +157,11 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
       context: context,
       initialTime: TimeOfDay.fromDateTime(current),
     );
-    if (picked == null) return;
-    if (!mounted) return;
+    if (picked == null || !mounted) return;
+
     setState(() {
       _localError = null;
-      final nextEnd =
-          DateTime(_day.year, _day.month, _day.day, picked.hour, picked.minute);
+      final nextEnd = _atTime(picked.hour, picked.minute);
       _end = nextEnd.isBefore(start) ? start : nextEnd;
     });
   }
@@ -189,10 +202,10 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
   Widget build(BuildContext context) {
     final createState = ref.watch(createPeriodControllerProvider);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-
     final errorText = createState.hasError
         ? userFriendlyErrorMessage(createState.error!)
         : null;
+    final scheme = Theme.of(context).colorScheme;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomInset),
@@ -235,6 +248,15 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
               ),
               child: Text(_formatDate(_day)),
             ),
+            if (!_selectedDayIntersectsEvent) ...[
+              const SizedBox(height: 8),
+              Text(
+                'This day is outside the event duration. You can still review the form, but saving will fail for this date.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: scheme.error,
+                    ),
+              ),
+            ],
             const SizedBox(height: 12),
             Text('Time', style: Theme.of(context).textTheme.labelLarge),
             const SizedBox(height: 8),
@@ -242,9 +264,7 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: createState.isLoading
-                        ? null
-                        : () => _pickStartTime(),
+                    onPressed: createState.isLoading ? null : _pickStartTime,
                     icon: const Icon(Icons.schedule),
                     label: Text(
                       _start == null ? 'Start' : _formatTime24h(_start!),
@@ -254,9 +274,7 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: createState.isLoading
-                        ? null
-                        : () => _pickEndTime(),
+                    onPressed: createState.isLoading ? null : _pickEndTime,
                     icon: const Icon(Icons.schedule),
                     label: Text(
                       _end == null ? 'End' : _formatTime24h(_end!),
@@ -269,14 +287,14 @@ class _CreatePeriodSheetState extends ConsumerState<CreatePeriodSheet> {
               const SizedBox(height: 8),
               Text(
                 _localError!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                style: TextStyle(color: scheme.error),
               ),
             ],
             if (errorText != null) ...[
               const SizedBox(height: 8),
               Text(
                 errorText,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                style: TextStyle(color: scheme.error),
               ),
             ],
             const SizedBox(height: 16),

@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/user_friendly_error.dart';
 import 'availability_providers.dart';
 import 'create_period_sheet.dart';
-import 'week_calendar_grid.dart';
+import 'week_calendar_2d.dart';
 import 'week_header.dart';
 import 'week_utils.dart';
 
@@ -126,20 +126,22 @@ class _AvailabilityView extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  data: (periods) => ListView(
+                  data: (periods) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      WeekCalendarGrid(
-                        weekStart: weekStart,
-                        eventStart: eventStart,
-                        eventEnd: eventEnd,
-                        periods: periods,
-                        currentUserUid: currentUserUid,
-                        onAddPeriodForDay: (day) {
-                          _showCreatePeriodSheetForDay(
-                            context,
-                            selectedDay: day,
-                          );
-                        },
+                      Expanded(
+                        child: WeekCalendar2D(
+                          weekStart: weekStart,
+                          eventStart: eventStart,
+                          eventEnd: eventEnd,
+                          periods: periods,
+                          onAddPeriodForDay: (day) {
+                            _showCreatePeriodSheetForDay(
+                              context,
+                              selectedDay: day,
+                            );
+                          },
+                        ),
                       ),
                       if (periods.isEmpty) ...[
                         const SizedBox(height: 16),
@@ -180,7 +182,7 @@ class _AvailabilityEmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Tap + under any day to add your availability.',
+              'Use the + button under any day to add availability for that column.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
@@ -212,7 +214,7 @@ class _AvailabilityErrorState extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'Couldn’t load availability',
+              "Couldn't load availability",
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
