@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/firebase_providers.dart';
+import '../core/user_friendly_error.dart';
 import '../core/uuid_provider.dart';
 import 'group.dart';
+import 'group_invite_link.dart';
 
 final groupRepositoryProvider = Provider<GroupRepository>((ref) {
   return GroupRepository(
@@ -12,6 +14,12 @@ final groupRepositoryProvider = Provider<GroupRepository>((ref) {
     uuid: ref.watch(uuidProvider),
   );
 });
+
+class JoinGroupByLinkResult {
+  const JoinGroupByLinkResult({required this.alreadyMember});
+
+  final bool alreadyMember;
+}
 
 class GroupRepository {
   GroupRepository({
@@ -45,6 +53,19 @@ class GroupRepository {
     });
   }
 
+  Stream<Group> watchGroup({required String groupId}) {
+    return _groups.doc(groupId).snapshots().map((snapshot) {
+      if (!snapshot.exists || snapshot.data() == null) {
+        throw FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'not-found',
+          message: 'Group not found',
+        );
+      }
+      return Group.fromJson(snapshot.data()!, id: snapshot.id);
+    });
+  }
+
   Future<void> createGroup({required String name, required String uid}) async {
     final groupId = _uuid.v4();
     final trimmedName = name.trim();
@@ -57,8 +78,95 @@ class GroupRepository {
       'created_at': FieldValue.serverTimestamp(),
       'users': <String>[uid],
       'owner_id': uid,
+      'invite_code': _generateInviteCode(),
     };
 
     await _groups.doc(groupId).set(data);
+  }
+
+  Future<String> ensureInviteCode({required String groupId}) async {
+    final docRef = _groups.doc(groupId);
+    late String inviteCode;
+
+    await _firestore.runTransaction((transaction) async {
+      final snapshot = await transaction.get(docRef);
+      if (!snapshot.exists || snapshot.data() == null) {
+        throw FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'not-found',
+          message: 'Group not found',
+        );
+      }
+
+      final group = Group.fromJson(snapshot.data()!, id: snapshot.id);
+      final existingCode = group.inviteCode.trim();
+      if (existingCode.isNotEmpty) {
+        inviteCode = existingCode;
+        return;
+      }
+
+      inviteCode = _generateInviteCode();
+      transaction.update(docRef, <String, Object?>{
+        'invite_code': inviteCode,
+      });
+    });
+
+    return inviteCode;
+  }
+
+  Future<JoinGroupByLinkResult> joinGroupByLink({
+    required String link,
+    required String uid,
+  }) async {
+    if (uid.trim().isEmpty) {
+      throw const UserFacingException('You must be signed in to join a group.');
+    }
+
+    final parsedInvite = _parseInvite(link);
+    final docRef = _groups.doc(parsedInvite.groupId);
+    var alreadyMember = false;
+
+    await _firestore.runTransaction((transaction) async {
+      final snapshot = await transaction.get(docRef);
+      if (!snapshot.exists || snapshot.data() == null) {
+        throw FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'not-found',
+          message: 'Group not found',
+        );
+      }
+
+      final group = Group.fromJson(snapshot.data()!, id: snapshot.id);
+      final storedCode = group.inviteCode.trim();
+      if (storedCode.isEmpty || storedCode != parsedInvite.inviteCode) {
+        throw const UserFacingException(
+          'Invitation link is invalid or expired.',
+        );
+      }
+
+      if (group.users.contains(uid)) {
+        alreadyMember = true;
+        return;
+      }
+
+      final updatedUsers = <String>{...group.users, uid}.toList(growable: false);
+      transaction.update(docRef, <String, Object?>{
+        'users': updatedUsers,
+      });
+    });
+
+    return JoinGroupByLinkResult(alreadyMember: alreadyMember);
+  }
+
+  ParsedInvite _parseInvite(String link) {
+    try {
+      return parseInviteLink(link);
+    } on FormatException {
+      throw const UserFacingException('Invalid invitation link');
+    }
+  }
+
+  String _generateInviteCode() {
+    return _uuid.v4().replaceAll('-', '').substring(0, 10).toUpperCase();
   }
 }

@@ -15,7 +15,17 @@ service cloud.firestore {
         return signedIn() && request.auth.uid == resource.data.owner_id;
       }
 
-      allow read: if isGroupMember();
+      function isValidInviteCode(code) {
+        return code is string && code.size() >= 8 && code.size() <= 12;
+      }
+
+      // Iteration 2 simple approach:
+      // - allow any authenticated user to read group docs so the client can
+      //   resolve invite links and validate invite_code before joining.
+      // More secure future approach:
+      // - keep group reads member-only and move join validation/update into a
+      //   callable HTTPS/Cloud Function.
+      allow read: if signedIn();
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
@@ -23,7 +33,8 @@ service cloud.firestore {
           'name',
           'created_at',
           'users',
-          'owner_id'
+          'owner_id',
+          'invite_code'
         ])
         && request.resource.data.id == groupId
         && request.resource.data.owner_id == request.auth.uid
@@ -32,23 +43,75 @@ service cloud.firestore {
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 1
         && request.resource.data.name.size() <= 40
+        && isValidInviteCode(request.resource.data.invite_code)
         && request.resource.data.created_at == request.time;
 
-      allow update: if isGroupOwner()
-        && request.resource.data.keys().hasOnly([
-          'id',
-          'name',
-          'created_at',
-          'users',
-          'owner_id'
-        ])
-        && request.resource.data.id == resource.data.id
-        && request.resource.data.owner_id == resource.data.owner_id
-        && request.resource.data.users == resource.data.users
-        && request.resource.data.created_at == resource.data.created_at
-        && request.resource.data.name is string
-        && request.resource.data.name.size() >= 1
-        && request.resource.data.name.size() <= 40;
+      function canOwnerUpdateGroup() {
+        return isGroupOwner()
+          && request.resource.data.keys().hasOnly([
+            'id',
+            'name',
+            'created_at',
+            'users',
+            'owner_id',
+            'invite_code'
+          ])
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.owner_id == resource.data.owner_id
+          && request.resource.data.users == resource.data.users
+          && request.resource.data.created_at == resource.data.created_at
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 40
+          && request.resource.data.invite_code == resource.data.invite_code;
+      }
+
+      function canBackfillInviteCode() {
+        return isGroupMember()
+          && request.resource.data.keys().hasOnly([
+            'id',
+            'name',
+            'created_at',
+            'users',
+            'owner_id',
+            'invite_code'
+          ])
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.name == resource.data.name
+          && request.resource.data.owner_id == resource.data.owner_id
+          && request.resource.data.users == resource.data.users
+          && request.resource.data.created_at == resource.data.created_at
+          && (!resource.data.keys().hasAny(['invite_code']) || resource.data.invite_code == '')
+          && isValidInviteCode(request.resource.data.invite_code);
+      }
+
+      function canJoinSelf() {
+        return signedIn()
+          && request.resource.data.keys().hasOnly([
+            'id',
+            'name',
+            'created_at',
+            'users',
+            'owner_id',
+            'invite_code'
+          ])
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.name == resource.data.name
+          && request.resource.data.owner_id == resource.data.owner_id
+          && request.resource.data.created_at == resource.data.created_at
+          && request.resource.data.invite_code == resource.data.invite_code
+          && request.auth.uid in request.resource.data.users
+          && request.resource.data.users.hasAll(resource.data.users)
+          && (
+            ((request.auth.uid in resource.data.users)
+              && request.resource.data.users.size() == resource.data.users.size())
+            ||
+            ((!(request.auth.uid in resource.data.users))
+              && request.resource.data.users.size() == resource.data.users.size() + 1)
+          );
+      }
+
+      allow update: if canOwnerUpdateGroup() || canBackfillInviteCode() || canJoinSelf();
 
       allow delete: if false;
 

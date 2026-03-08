@@ -10,6 +10,7 @@ class Group {
     required this.name,
     required this.ownerId,
     required this.users,
+    required this.inviteCode,
     required this.createdAt,
   });
 
@@ -17,6 +18,7 @@ class Group {
   final String name;
   final String ownerId;
   final List<String> users;
+  final String inviteCode;
   final DateTime? createdAt;
 
   factory Group.fromJson(Map<String, dynamic> json, {required String id}) {
@@ -32,6 +34,7 @@ class Group {
       name: (json['name'] as String?) ?? '',
       ownerId: (json['owner_id'] as String?) ?? '',
       users: users.isNotEmpty ? users : _legacyMemberIds(json),
+      inviteCode: (json['invite_code'] as String?)?.trim() ?? '',
       createdAt: createdAt is Timestamp ? createdAt.toDate() : null,
     );
   }
@@ -42,6 +45,7 @@ class Group {
       'name': name,
       'owner_id': ownerId,
       'users': users,
+      'invite_code': inviteCode,
       'created_at': createdAt == null ? null : Timestamp.fromDate(createdAt!),
     };
   }

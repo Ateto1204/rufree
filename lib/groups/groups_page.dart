@@ -6,6 +6,7 @@ import '../core/user_friendly_error.dart';
 import '../events/event_page.dart';
 import 'create_group_sheet.dart';
 import 'group.dart';
+import 'join_group_by_link_controller.dart';
 import 'my_groups_provider.dart';
 
 class GroupsPage extends ConsumerStatefulWidget {
@@ -19,8 +20,16 @@ class GroupsPage extends ConsumerStatefulWidget {
 }
 
 class _GroupsPageState extends ConsumerState<GroupsPage> {
+  final _inviteLinkController = TextEditingController();
+
   bool _signingOut = false;
   String? _signOutError;
+
+  @override
+  void dispose() {
+    _inviteLinkController.dispose();
+    super.dispose();
+  }
 
   Future<void> _showCreateGroupSheet() async {
     await showModalBottomSheet<void>(
@@ -30,6 +39,32 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
       showDragHandle: true,
       builder: (context) => CreateGroupSheet(uid: widget.uid),
     );
+  }
+
+  Future<void> _joinByLink() async {
+    FocusScope.of(context).unfocus();
+
+    final successMessage = await ref
+        .read(joinGroupByLinkControllerProvider.notifier)
+        .joinGroupByLink(link: _inviteLinkController.text, uid: widget.uid);
+
+    if (!mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+
+    if (successMessage != null) {
+      _inviteLinkController.clear();
+      messenger.showSnackBar(SnackBar(content: Text(successMessage)));
+      return;
+    }
+
+    final joinState = ref.read(joinGroupByLinkControllerProvider);
+    if (joinState.hasError) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(userFriendlyErrorMessage(joinState.error!))),
+      );
+    }
   }
 
   Future<void> _signOut() async {
@@ -49,6 +84,7 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
   @override
   Widget build(BuildContext context) {
     final groupsAsync = ref.watch(myGroupsProvider(widget.uid));
+    final joinState = ref.watch(joinGroupByLinkControllerProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -95,6 +131,12 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
                 ),
               ],
               const SizedBox(height: 12),
+              _JoinByLinkBar(
+                controller: _inviteLinkController,
+                isLoading: joinState.isLoading,
+                onJoin: _joinByLink,
+              ),
+              const SizedBox(height: 12),
               Expanded(
                 child: groupsAsync.when(
                   loading: () =>
@@ -112,6 +154,49 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _JoinByLinkBar extends StatelessWidget {
+  const _JoinByLinkBar({
+    required this.controller,
+    required this.isLoading,
+    required this.onJoin,
+  });
+
+  final TextEditingController controller;
+  final bool isLoading;
+  final VoidCallback onJoin;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: controller,
+            enabled: !isLoading,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => onJoin(),
+            decoration: const InputDecoration(
+              hintText: 'Paste invitation link…',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(
+          onPressed: isLoading ? null : onJoin,
+          child: isLoading
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Join'),
+        ),
+      ],
     );
   }
 }

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../availability/availability_page.dart';
 import '../core/user_friendly_error.dart';
+import '../groups/group_provider.dart';
 import 'create_event_sheet.dart';
 import 'event.dart';
 import 'group_events_provider.dart';
@@ -29,6 +31,17 @@ class EventPage extends ConsumerWidget {
     );
   }
 
+  Future<void> _copyInviteLink(BuildContext context, String link) async {
+    await Clipboard.setData(ClipboardData(text: link));
+    if (!context.mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Invitation link copied')),
+    );
+  }
+
   String _formatRange(BuildContext context, DateTime start, DateTime end) {
     final localizations = MaterialLocalizations.of(context);
     final startDate = localizations.formatShortDate(start);
@@ -46,6 +59,7 @@ class EventPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final inviteLinkAsync = ref.watch(groupInviteLinkProvider(groupId));
     final eventsAsync = ref.watch(groupEventsProvider(groupId));
 
     return Scaffold(
@@ -57,22 +71,103 @@ class EventPage extends ConsumerWidget {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: eventsAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, _) => _EventsErrorState(
-              message: userFriendlyErrorMessage(error),
-              onRetry: () => ref.invalidate(groupEventsProvider(groupId)),
-            ),
-            data: (events) => events.isEmpty
-                ? _EventsEmptyState(
-                    onCreate: () => _showCreateEventSheet(context),
-                  )
-                : _EventsList(
-                    groupId: groupId,
-                    uid: uid,
-                    events: events,
-                    formatRange: (start, end) => _formatRange(context, start, end),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _InvitationLinkCard(
+                inviteLinkAsync: inviteLinkAsync,
+                onCopy: (link) => _copyInviteLink(context, link),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: eventsAsync.when(
+                  loading: () => const Center(child: CircularProgressIndicator()),
+                  error: (error, _) => _EventsErrorState(
+                    message: userFriendlyErrorMessage(error),
+                    onRetry: () => ref.invalidate(groupEventsProvider(groupId)),
                   ),
+                  data: (events) => events.isEmpty
+                      ? _EventsEmptyState(
+                          onCreate: () => _showCreateEventSheet(context),
+                        )
+                      : _EventsList(
+                          groupId: groupId,
+                          uid: uid,
+                          events: events,
+                          formatRange:
+                              (start, end) => _formatRange(context, start, end),
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InvitationLinkCard extends StatelessWidget {
+  const _InvitationLinkCard({
+    required this.inviteLinkAsync,
+    required this.onCopy,
+  });
+
+  final AsyncValue<String> inviteLinkAsync;
+  final ValueChanged<String> onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: inviteLinkAsync.when(
+          loading: () => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              Text('Invitation Link'),
+              SizedBox(height: 12),
+              LinearProgressIndicator(),
+            ],
+          ),
+          error: (error, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Invitation Link',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                userFriendlyErrorMessage(error),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+          ),
+          data: (link) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Invitation Link',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              SelectableText(link),
+              const SizedBox(height: 8),
+              Text(
+                'Copy this link and send to your friends.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: () => onCopy(link),
+                  icon: const Icon(Icons.copy),
+                  label: const Text('Copy'),
+                ),
+              ),
+            ],
           ),
         ),
       ),
