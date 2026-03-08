@@ -10,8 +10,8 @@ const availabilitySubBlockDuration = Duration(
 );
 const availabilitySubBlocksPerSlot =
     availabilitySlotMinutes ~/ availabilitySubBlockMinutes;
-const availabilityFirstHour = 0;
-const availabilityLastHourExclusive = 24;
+const visibleStartHour = 6;
+const visibleEndHourExclusive = 21;
 
 List<DateTime> buildWeekDays(DateTime weekStart) {
   return List<DateTime>.generate(
@@ -23,8 +23,8 @@ List<DateTime> buildWeekDays(DateTime weekStart) {
 
 List<DateTime> buildDaySlotStarts(
   DateTime day, {
-  int firstHour = availabilityFirstHour,
-  int lastHourExclusive = availabilityLastHourExclusive,
+  int firstHour = visibleStartHour,
+  int lastHourExclusive = visibleEndHourExclusive,
   Duration slotDuration = availabilitySlotDuration,
 }) {
   final slots = <DateTime>[];
@@ -129,8 +129,8 @@ Map<String, List<TimeSlotAvailability>> buildWeekSlotAvailability({
   required Map<String, List<int>> countsByDate,
   required Map<String, List<bool>> myAvailabilityByDate,
   Map<String, bool> optimisticAvailabilityByBlockKey = const <String, bool>{},
-  int firstHour = availabilityFirstHour,
-  int lastHourExclusive = availabilityLastHourExclusive,
+  int firstHour = visibleStartHour,
+  int lastHourExclusive = visibleEndHourExclusive,
   Duration slotDuration = availabilitySlotDuration,
 }) {
   final result = <String, List<TimeSlotAvailability>>{};
@@ -163,6 +163,8 @@ Map<String, List<TimeSlotAvailability>> buildWeekSlotAvailability({
           blockStart,
           duration: availabilitySubBlockDuration,
         );
+        // The UI only renders 06:00–21:00, but the stored table still spans
+        // 24 hours. `blockStart.hour` is the real hour index in `available_periods`.
         final hourIndex = blockStart.hour;
         final toggleKey = hourBlockOptimisticKey(
           dateKey: dayKey,

@@ -107,10 +107,23 @@ void main() {
       optimisticAvailabilityByBlockKey: <String, bool>{optimisticKey: true},
     );
 
-    final block = slots['2026-03-04']![3].blocks[1];
-    expect(block.hourIndex, 10);
-    expect(block.availableCount, 2);
-    expect(block.isCurrentUserAvailable, isTrue);
+    expect(slots['2026-03-04']!.length, 5);
+
+    final tenOClockBlock = slots['2026-03-04']![1].blocks[1];
+    expect(tenOClockBlock.hourIndex, 10);
+    expect(tenOClockBlock.availableCount, 2);
+    expect(tenOClockBlock.isCurrentUserAvailable, isTrue);
+
+    final firstVisibleBlock = slots['2026-03-04']!.first.blocks.first;
+    final lastVisibleBlock = slots['2026-03-04']!.last.blocks.last;
+    expect(firstVisibleBlock.hourIndex, 6);
+    expect(lastVisibleBlock.hourIndex, 20);
+  });
+
+  test('buildDaySlotStarts only returns visible 3-hour rows', () {
+    final starts = buildDaySlotStarts(DateTime(2026, 3, 4));
+
+    expect(starts.map((value) => value.hour).toList(), <int>[6, 9, 12, 15, 18]);
   });
 
   test('periodTableDocumentId uses deterministic user-day key', () {
